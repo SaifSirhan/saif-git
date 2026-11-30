@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Welcome to Saif Git, a simple static website ready for GitHub Pages.">
+  <title>Saif Git</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <div class="page-shell">
+    <header class="site-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">SG</span>
+        <span>Saif Git</span>
+      </div>
+      <span class="header-label">STATIC SITE</span>
+    </header>
+
+    <main id="main-content" class="hero" tabindex="-1">
+      <p class="eyebrow">A fresh repository</p>
+      <h1>Saif Git</h1>
+      <p class="intro">Welcome to Saif Git.</p>
+      <p class="description">A clean starting point for a simple website, ready to publish with GitHub Pages.</p>
+
+      <div class="actions">
+        <button id="toggle-note" class="toggle-button" type="button" aria-expanded="false" aria-controls="project-note" aria-describedby="interaction-status">
+          Show project note
+        </button>
+        <p id="interaction-status" class="status" role="status" aria-live="polite" aria-atomic="true">The project note is hidden.</p>
+      </div>
+
+      <div id="project-note" class="project-note" hidden>
+        <p>This space is ready for your project details.</p>
+      </div>
+
+      <div class="branch-trail" aria-hidden="true">
+        <span class="branch-label">main</span>
+        <span class="trail-line">
+          <span class="commit-dot"></span>
+          <span class="commit-dot"></span>
+          <span class="commit-dot is-current"></span>
+        </span>
+        <span class="branch-status">ready to push</span>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <p>Plain HTML, CSS, and JavaScript.</p>
+    </footer>
+  </div>
+</body>
+</html>
