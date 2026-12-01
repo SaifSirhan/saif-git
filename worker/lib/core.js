@@ -1,6 +1,35 @@
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
+export class ApiError extends Error {
+  constructor(message, status = 400, code = null, detail = null) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.detail = detail;
+  }
+}
+
+export function validateSlug(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > 100) {
+    return false;
+  }
+  if (value === "." || value === "..") {
+    return false;
+  }
+  return /^[A-Za-z0-9_.-]+$/u.test(value);
+}
+
+export function parseList(value) {
+  if (typeof value !== "string") {
+    return [];
+  }
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
 function bytesToBase64Url(bytes) {
   let binary = "";
   for (const byte of bytes) {
@@ -160,4 +189,21 @@ export function jsonResponse(body, status = 200, headers = {}) {
       ...headers,
     },
   });
+}
+
+export async function readJsonBody(request, limitBytes) {
+  const contentLength = Number(request.headers.get("content-length") || "0");
+  if (limitBytes && contentLength > limitBytes) {
+    throw new ApiError("The request body is too large.", 413);
+  }
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    throw new ApiError("The request body must be valid JSON.", 400);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new ApiError("The request body must be a JSON object.", 400);
+  }
+  return body;
 }

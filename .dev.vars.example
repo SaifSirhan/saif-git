@@ -3,5 +3,9 @@ GITHUB_CLIENT_ID=replace-with-oauth-app-client-id
 GITHUB_CLIENT_SECRET=replace-with-oauth-app-client-secret
 SESSION_SECRET=replace-with-at-least-32-random-characters
 ALLOWED_LOGINS=SaifSirhan,partner-github-login
+# Exact browser origin allowed to call the Worker. Use the local dev origin when
+# testing with `npm run dev`, and the GitHub Pages origin when deploying.
+PAGES_ORIGIN=http://localhost:8787
+DASHBOARD_REPOS=SaifSirhan/saif-git
 # Optional: must exactly match the OAuth App callback URL.
 # OAUTH_REDIRECT_URI=http://localhost:8787/api/auth/callback

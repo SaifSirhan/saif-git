@@ -1,76 +1,68 @@
-const CONFIG = Object.freeze({
-  owner: "SaifSirhan",
-  repo: "saif-git",
-  title: "Saif Git",
-  defaultBranch: "main",
-  apiBase: "/api",
-});
+const API_BASE = (() => {
+  const meta = document.querySelector('meta[name="saif-git-api"]');
+  return (meta?.content || "/api").replace(/\/+$/u, "");
+})();
+
+const RECENT_LIMIT = 6;
+const KEYS = {
+  recent: "saif-git-recent",
+  changeset: "saif-git-changeset",
+  sidebar: "saif-git-sidebar",
+};
 
 const state = {
-  branch: CONFIG.defaultBranch,
-  path: "",
-  view: "code",
-  repo: null,
-  tree: [],
-  treeByPath: new Map(),
-  branches: [],
-  commits: [],
-  tags: [],
-  pathCommits: new Map(),
   session: null,
-  apiAvailable: false,
-  oauthConfigured: false,
-  workspaceLoaded: false,
-  filePath: "",
-  fileContent: "",
-  openPulls: [],
-  pendingMerge: null,
+  scope: "all",
+  repositories: [],
+  filter: "",
+  repo: null,
+  treePath: "",
+  file: null,
+  changeset: new Map(),
+  changesetBaseSha: "",
+  selectedChange: "",
+  pendingNewFile: false,
 };
 
-const els = {};
-const VIEW_TITLES = {
-  code: "Code · Saif Git",
-  file: "File · Saif Git",
-  commits: "Commits · Saif Git",
-  branches: "Branches · Saif Git",
-  workspace: "Workspace · Saif Git",
-  workbench: "Collaborate · Saif Git",
-};
-
-function cacheElements() {
-  [
-    "search-button", "find-file-button", "search-dialog", "search-input", "search-results", "search-status", "search-close",
-    "mobile-menu-button", "mobile-nav-dialog", "mobile-nav-close",
-    "session-area", "nav-write-badge", "workbench-access", "auth-gate", "auth-status", "sign-in-workbench",
-    "workbench-content", "sign-out-button", "sign-out-status", "session-login",
-    "repo-branch-select", "repo-status", "repo-error", "latest-commit", "latest-commit-message", "latest-commit-author",
-    "latest-commit-time", "latest-commit-sha", "copy-commit-button", "breadcrumb", "current-path-label",
-    "copy-path-button", "repo-tree-body", "files-caption",
-    "project-commit-count", "project-branch-count", "project-tag-count", "project-language", "project-size",
-    "project-created", "clone-url", "copy-clone-button", "download-zip-link", "open-github-link", "readme-link",
-    "new-file-link",
-    "file-title", "file-breadcrumb", "file-meta", "file-github-link", "file-download-link", "copy-file-button",
-    "file-status", "file-error", "file-content",
-    "commits-status", "commits-list", "branches-status", "branches-list",
-    "workspace-status", "workspace-notice", "workspace-error", "company-count", "task-count",
-    "company-section-count", "task-section-count", "companies-body", "tasks-body", "companies-error", "tasks-error",
-    "branch-form", "branch-source", "branch-name", "branch-status",
-    "commit-form", "commit-branch", "commit-path", "commit-file-status", "load-file-button", "commit-content",
-    "commit-message", "commit-status",
-    "pr-form", "pr-head", "pr-base", "pr-title", "pr-body", "pr-status", "refresh-prs", "pr-list",
-    "merge-dialog", "merge-title", "merge-meta", "merge-status", "merge-confirm",
-    "toast-region", "sidebar-toggle", "app-shell",
-  ].forEach((id) => {
-    els[id.replaceAll("-", "_")] = document.getElementById(id);
-  });
-  els.appShell = document.querySelector(".app-shell");
-  els.views = [...document.querySelectorAll(".view")];
-  els.navLinks = [...document.querySelectorAll("[data-view]")];
+class ApiClientError extends Error {
+  constructor(message, status = 0, code = "") {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
 }
 
-function icon(name, className = "") {
+const $ = (id) => document.getElementById(id);
+
+function el(tag, attributes = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attributes)) {
+    if (value === null || value === undefined || value === false) {
+      continue;
+    }
+    if (key === "class") {
+      node.className = value;
+    } else if (key === "text") {
+      node.textContent = String(value);
+    } else if (key.startsWith("on") && typeof value === "function") {
+      node.addEventListener(key.slice(2), value);
+    } else {
+      node.setAttribute(key, value === true ? "" : String(value));
+    }
+  }
+  for (const child of [].concat(children)) {
+    if (child !== null && child !== undefined) {
+      node.append(child.nodeType ? child : document.createTextNode(String(child)));
+    }
+  }
+  return node;
+}
+
+function icon(name, extraClass) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  if (className) svg.setAttribute("class", className);
+  if (extraClass) {
+    svg.setAttribute("class", extraClass);
+  }
   svg.setAttribute("aria-hidden", "true");
   const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
   use.setAttribute("href", `#icon-${name}`);
@@ -78,1438 +70,1027 @@ function icon(name, className = "") {
   return svg;
 }
 
-function setText(element, value) {
-  if (element) element.textContent = value;
+function withIcon(name, label, iconName = name) {
+  return [icon(iconName), el("span", { text: label })];
 }
 
-function setStatus(element, message, kind = "") {
-  if (!element) return;
-  element.textContent = message;
-  element.classList.toggle("is-error", kind === "error");
-  element.classList.toggle("is-success", kind === "success");
-}
-
-function showElement(element, visible = true) {
-  if (element) element.hidden = !visible;
-}
-
-function initials(value) {
-  const clean = String(value || "").trim();
-  if (!clean) return "SG";
-  return clean.split(/[\s_-]+/u).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
-}
-
-function setAvatar(container, avatarUrl, login) {
-  if (!container) return;
-  container.replaceChildren();
-  if (avatarUrl) {
-    const image = document.createElement("img");
-    image.src = avatarUrl;
-    image.alt = "";
-    image.loading = "lazy";
-    image.referrerPolicy = "no-referrer";
-    container.append(image);
-  } else {
-    container.textContent = initials(login);
-  }
-}
-
-function toast(message, options = {}) {
-  const element = document.createElement("div");
-  element.className = `toast${options.error ? " is-error" : ""}`;
-  element.textContent = message;
-  els.toast_region.append(element);
-  window.setTimeout(() => element.remove(), options.error ? 7000 : 4200);
-}
-
-function relativeTime(value) {
-  const timestamp = new Date(value).getTime();
-  if (!Number.isFinite(timestamp)) return "—";
-  const seconds = Math.round((timestamp - Date.now()) / 1000);
-  const ranges = [
-    ["year", 60 * 60 * 24 * 365],
-    ["month", 60 * 60 * 24 * 30],
-    ["week", 60 * 60 * 24 * 7],
-    ["day", 60 * 60 * 24],
-    ["hour", 60 * 60],
-    ["minute", 60],
-    ["second", 1],
-  ];
-  for (const [unit, size] of ranges) {
-    if (Math.abs(seconds) >= size || unit === "second") {
-      return new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }).format(Math.round(seconds / size), unit);
-    }
-  }
-  return "—";
-}
-
-function formatDate(value, options = { dateStyle: "medium" }) {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-  return new Intl.DateTimeFormat(undefined, options).format(date);
-}
-
-function formatBytes(bytes) {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "—";
-  const units = ["B", "KB", "MB", "GB"];
-  let value = bytes;
-  let index = 0;
-  while (value >= 1024 && index < units.length - 1) {
-    value /= 1024;
-    index += 1;
-  }
-  return `${value >= 10 || index === 0 ? Math.round(value) : value.toFixed(1)} ${units[index]}`;
-}
-
-function repoPath() {
-  return `${CONFIG.owner}/${CONFIG.repo}`;
-}
-
-function encodeRepoPath(path) {
-  return String(path).split("/").map(encodeURIComponent).join("/");
-}
-
-function rawUrl(path, branch = state.branch) {
-  return `https://raw.githubusercontent.com/${repoPath()}/${encodeURIComponent(branch)}/${encodeRepoPath(path)}`;
-}
-
-function blobUrl(path, branch = state.branch) {
-  return `https://github.com/${repoPath()}/blob/${encodeURIComponent(branch)}/${encodeRepoPath(path)}`;
-}
-
-function commitUrl(sha) {
-  return `https://github.com/${repoPath()}/commit/${sha}`;
-}
-
-async function fetchJson(url, options = {}) {
-  const response = await fetch(url, {
-    ...options,
-    signal: AbortSignal.timeout(options.timeout || 20_000),
-  });
-  if (!response.ok) {
-    const error = new Error(`Request failed with HTTP ${response.status}.`);
-    error.status = response.status;
-    error.url = url;
-    throw error;
-  }
-  return response.json();
-}
-
-async function githubRead(path) {
-  return fetchJson(`https://api.github.com${path}`, {
-    headers: {
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-    },
-  });
-}
-
-async function apiRequest(path, options = {}) {
-  const method = (options.method || "GET").toUpperCase();
-  const headers = { Accept: "application/json" };
-  if (method !== "GET") headers["X-Saif-Git-Action"] = "1";
-  if (options.body !== undefined) headers["Content-Type"] = "application/json";
-
-  const response = await fetch(`${CONFIG.apiBase}/${path}`, {
-    method,
-    headers,
-    credentials: "same-origin",
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    signal: AbortSignal.timeout(20_000),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    if (response.status === 401) {
-      state.session = null;
-      renderSession();
-      renderWorkbench();
-    }
-    const error = new Error(data.error || `Request failed with HTTP ${response.status}.`);
-    error.status = response.status;
-    throw error;
-  }
-  return data;
-}
-
-function readableError(error) {
-  if (error?.name === "TimeoutError") {
-    return "The request timed out. Check your connection and try again.";
-  }
-  if (error?.status === 403) {
-    return "GitHub denied the request. The public API may be rate-limited, or this account may lack permission.";
-  }
-  if (error?.status === 404) {
-    return "The repository, branch, or file was not found.";
-  }
-  return error?.message || "The request could not be completed.";
-}
-
-async function copyText(text, successMessage) {
+function readStore(key) {
   try {
-    await navigator.clipboard.writeText(text);
-    toast(successMessage);
+    return JSON.parse(localStorage.getItem(key) || "null");
   } catch {
-    toast("The clipboard is unavailable in this browser.", { error: true });
-  }
-}
-
-async function loadSession() {
-  try {
-    const response = await fetch(`${CONFIG.apiBase}/session`, {
-      credentials: "same-origin",
-      signal: AbortSignal.timeout(8_000),
-      headers: { Accept: "application/json" },
-    });
-    if (!response.ok) throw new Error("API unavailable");
-    const data = await response.json();
-    state.apiAvailable = true;
-    state.oauthConfigured = Boolean(data.oauthConfigured);
-    state.session = data.authenticated ? { login: data.login, avatarUrl: data.avatarUrl } : null;
-  } catch {
-    state.apiAvailable = false;
-    state.oauthConfigured = false;
-    state.session = null;
-  }
-  renderSession();
-  renderWorkbench();
-}
-
-function renderSession() {
-  const area = els.session_area;
-  area.replaceChildren();
-
-  if (state.session) {
-    const chip = document.createElement("a");
-    chip.className = "user-chip";
-    chip.href = "#workbench";
-    chip.title = `Signed in as ${state.session.login}`;
-    const avatar = document.createElement("span");
-    avatar.className = "avatar avatar-tiny";
-    setAvatar(avatar, state.session.avatarUrl, state.session.login);
-    const name = document.createElement("span");
-    name.className = "user-name";
-    name.textContent = state.session.login;
-    chip.append(avatar, name);
-    area.append(chip);
-    els.nav_write_badge.hidden = false;
-    return;
-  }
-
-  els.nav_write_badge.hidden = true;
-
-  if (state.apiAvailable && state.oauthConfigured) {
-    const link = document.createElement("a");
-    link.className = "sign-in-link";
-    link.href = `${CONFIG.apiBase}/auth/login`;
-    link.textContent = "Sign in with GitHub";
-    area.append(link);
-    return;
-  }
-
-  const status = document.createElement("span");
-  status.className = "status-line";
-  if (!state.apiAvailable) {
-    status.textContent = "Read-only";
-    status.title = "Secure writes require the Cloudflare deployment.";
-  } else if (!state.oauthConfigured) {
-    status.textContent = "Writes not configured";
-    status.title = "Configure the GitHub OAuth secrets in Cloudflare.";
-  } else {
-    status.textContent = "Read-only";
-  }
-  area.append(status);
-}
-
-function renderWorkbench() {
-  const authenticated = Boolean(state.session);
-  els.auth_gate.hidden = authenticated;
-  els.workbench_content.hidden = !authenticated;
-  els.workbench_access.textContent = authenticated ? "Write access" : "Public read-only";
-  els.workbench_access.classList.toggle("is-writer", authenticated);
-  setText(els.session_login, authenticated ? state.session.login : "—");
-
-  if (authenticated) {
-    populateBranchSelectors();
-    if (els.pr_list.children.length === 0) {
-      loadPullRequests();
-    }
-    return;
-  }
-
-  if (!state.apiAvailable) {
-    setStatus(els.auth_status, "The secure write API is not available on this host. Deploy the included Cloudflare Pages project to enable GitHub sign-in.");
-    els.sign_in_workbench.hidden = true;
-  } else if (!state.oauthConfigured) {
-    setStatus(els.auth_status, "GitHub OAuth secrets are not configured yet. Add the client ID, client secret, session secret, and allowed logins in Cloudflare.");
-    els.sign_in_workbench.hidden = true;
-  } else {
-    setStatus(els.auth_status, "Sign in to continue. Only approved repository collaborators can write.");
-    els.sign_in_workbench.hidden = false;
-    els.sign_in_workbench.href = `${CONFIG.apiBase}/auth/login`;
-  }
-}
-
-async function loadRepository() {
-  setStatus(els.repo_status, "Loading repository metadata…");
-  showElement(els.repo_error, false);
-
-  try {
-    const savedBranch = new URLSearchParams(window.location.search).get("branch")
-      || window.localStorage.getItem("saif-git-branch")
-      || CONFIG.defaultBranch;
-
-    const [repo, branches, tags] = await Promise.all([
-      githubRead(`/repos/${repoPath()}`),
-      githubRead(`/repos/${repoPath()}/branches?per_page=100`),
-      githubRead(`/repos/${repoPath()}/tags?per_page=100`),
-    ]);
-
-    state.repo = repo;
-    state.branches = branches;
-    state.tags = tags;
-    state.branch = branches.some((item) => item.name === savedBranch) ? savedBranch : repo.default_branch;
-
-    await loadBranchData(state.branch);
-    renderProjectInfo();
-    renderBranches();
-    populateBranchSelectors();
-    updateRepositoryLinks();
-    renderSession();
-  } catch (error) {
-    const message = readableError(error);
-    setStatus(els.repo_status, "Repository data could not be loaded.");
-    els.repo_error.textContent = message;
-    showElement(els.repo_error, true);
-    els.repo_tree_body.replaceChildren(emptyRow(3, message, true));
-    throw error;
-  }
-}
-
-async function refreshBranches() {
-  state.branches = await githubRead(`/repos/${repoPath()}/branches?per_page=100`);
-  renderBranches();
-  populateBranchSelectors();
-  renderProjectInfo();
-}
-
-async function loadBranchData(branch) {
-  const tree = await githubRead(`/repos/${repoPath()}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
-  if (tree.truncated) {
-    throw new Error("GitHub returned an incomplete file tree.");
-  }
-  const commits = await githubRead(`/repos/${repoPath()}/commits?sha=${encodeURIComponent(branch)}&per_page=30`);
-  state.tree = tree.tree;
-  state.treeByPath = new Map(tree.tree.map((item) => [item.path, item]));
-  state.commits = commits;
-  state.pathCommits.clear();
-  state.branch = branch;
-  window.localStorage.setItem("saif-git-branch", branch);
-  syncBranchQuery();
-  renderLatestCommit();
-  renderCommits();
-  renderTree();
-  renderProjectInfo();
-  updateRepositoryLinks();
-}
-
-function syncBranchQuery() {
-  const url = new URL(window.location.href);
-  url.searchParams.set("branch", state.branch);
-  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-}
-
-function updateRepositoryLinks() {
-  const clone = `https://github.com/${repoPath()}.git`;
-  els.clone_url.textContent = clone;
-  els.download_zip_link.href = `https://github.com/${repoPath()}/archive/refs/heads/${encodeURIComponent(state.branch)}.zip`;
-  els.open_github_link.href = `https://github.com/${repoPath()}`;
-  els.new_file_link.href = `https://github.com/${repoPath()}/new/${encodeURIComponent(state.branch)}`;
-  els.readme_link.href = `#file/${encodeURIComponent("README.md")}`;
-}
-
-function renderProjectInfo() {
-  if (!state.repo) return;
-  setText(els.project_commit_count, state.commits.length >= 30 ? "30+" : String(state.commits.length));
-  setText(els.project_branch_count, String(state.branches.length));
-  setText(els.project_tag_count, String(state.tags.length));
-  setText(els.project_language, state.repo.language || "—");
-  setText(els.project_size, formatBytes((state.repo.size || 0) * 1024));
-  setText(els.project_created, formatDate(state.repo.created_at));
-  setText(els.repo_language, state.repo.language || "—");
-  setText(els.repo_visibility, state.repo.visibility === "private" ? "Private repository" : "Public repository");
-}
-
-function renderLatestCommit() {
-  const commit = state.commits[0];
-  if (!commit) {
-    showElement(els.latest_commit, false);
-    return;
-  }
-  showElement(els.latest_commit, true);
-  const avatar = els.latest_commit.querySelector("[data-avatar]");
-  setAvatar(avatar, commit.author?.avatar_url, commit.author?.login || commit.commit.author.name);
-  els.latest_commit_message.textContent = commit.commit.message.split("\n")[0];
-  els.latest_commit_message.href = commitUrl(commit.sha);
-  setText(els.latest_commit_author, commit.author?.login || commit.commit.author.name);
-  setText(els.latest_commit_time, relativeTime(commit.commit.author.date));
-  setText(els.latest_commit_sha, commit.sha.slice(0, 7));
-}
-
-function entriesForPath(path) {
-  const prefix = path ? `${path}/` : "";
-  const entries = new Map();
-  for (const item of state.tree) {
-    if (!item.path.startsWith(prefix)) continue;
-    const remainder = item.path.slice(prefix.length);
-    if (!remainder) continue;
-    const segments = remainder.split("/");
-    const name = segments[0];
-    const entryPath = prefix + name;
-    const isFolder = segments.length > 1 || item.type === "tree";
-    if (!entries.has(entryPath)) {
-      entries.set(entryPath, {
-        name,
-        path: entryPath,
-        type: isFolder ? "tree" : "blob",
-        size: isFolder ? 0 : item.size,
-      });
-    }
-  }
-  return [...entries.values()].sort((left, right) => {
-    if (left.type !== right.type) return left.type === "tree" ? -1 : 1;
-    return left.name.localeCompare(right.name);
-  });
-}
-
-function emptyRow(columnCount, message, isError = false) {
-  const row = document.createElement("tr");
-  const cell = document.createElement("td");
-  cell.colSpan = columnCount;
-  cell.className = "empty-cell";
-  if (isError) cell.setAttribute("role", "alert");
-  cell.textContent = message;
-  row.append(cell);
-  return row;
-}
-
-function entryHash(entry) {
-  return entry.type === "tree"
-    ? `#tree/${encodeURIComponent(entry.path)}`
-    : `#file/${encodeURIComponent(entry.path)}`;
-}
-
-function renderTree() {
-  const entries = entriesForPath(state.path);
-  const latest = state.commits[0];
-  const rows = [];
-  const rowRefs = new Map();
-
-  if (state.path) {
-    const parent = state.path.includes("/") ? state.path.slice(0, state.path.lastIndexOf("/")) : "";
-    const row = document.createElement("tr");
-    const nameCell = document.createElement("th");
-    nameCell.scope = "row";
-    const link = document.createElement("a");
-    link.className = "entry-link is-folder";
-    link.href = parent ? `#tree/${encodeURIComponent(parent)}` : "#code";
-    link.append(icon("folder"));
-    const label = document.createElement("span");
-    label.textContent = "..";
-    link.append(label);
-    nameCell.append(link);
-    const commitCell = document.createElement("td");
-    commitCell.className = "entry-commit";
-    commitCell.textContent = "Parent directory";
-    const updateCell = document.createElement("td");
-    updateCell.className = "entry-update";
-    updateCell.textContent = "—";
-    row.append(nameCell, commitCell, updateCell);
-    rows.push(row);
-  }
-
-  for (const entry of entries) {
-    const row = document.createElement("tr");
-    const nameCell = document.createElement("th");
-    nameCell.scope = "row";
-    const link = document.createElement("a");
-    link.className = `entry-link${entry.type === "tree" ? " is-folder" : ""}`;
-    link.href = entryHash(entry);
-    link.append(icon(entry.type === "tree" ? "folder" : "file"));
-    const label = document.createElement("span");
-    label.textContent = entry.name;
-    link.append(label);
-    const meta = document.createElement("span");
-    meta.className = "entry-meta";
-    meta.textContent = entry.type === "tree" ? "Folder" : formatBytes(entry.size);
-    nameCell.append(link, meta);
-
-    const commitCell = document.createElement("td");
-    commitCell.className = "entry-commit";
-    commitCell.textContent = latest ? latest.commit.message.split("\n")[0] : "—";
-    const updateCell = document.createElement("td");
-    updateCell.className = "entry-update";
-    updateCell.textContent = latest ? relativeTime(latest.commit.author.date) : "—";
-
-    row.append(nameCell, commitCell, updateCell);
-    rows.push(row);
-    rowRefs.set(entry.path, { commitCell, updateCell, meta });
-  }
-
-  if (rows.length === 0) {
-    els.repo_tree_body.replaceChildren(emptyRow(3, "This folder is empty."));
-  } else {
-    els.repo_tree_body.replaceChildren(...rows);
-  }
-
-  const label = state.path || "Repository root";
-  setText(els.current_path_label, label);
-  const count = entries.length;
-  setStatus(els.repo_status, `${count} ${count === 1 ? "item" : "items"} on ${state.branch}.`);
-  renderBreadcrumb();
-  loadPathCommits(entries, rowRefs, latest);
-}
-
-function renderBreadcrumb() {
-  const fragment = document.createDocumentFragment();
-  const ownerLink = document.createElement("a");
-  ownerLink.href = `https://github.com/${CONFIG.owner}`;
-  ownerLink.target = "_blank";
-  ownerLink.rel = "noreferrer";
-  ownerLink.textContent = CONFIG.owner;
-  const divider = document.createElement("span");
-  divider.setAttribute("aria-hidden", "true");
-  divider.textContent = "/";
-  const repoLink = document.createElement("a");
-  repoLink.href = "#code";
-  repoLink.textContent = CONFIG.repo;
-  fragment.append(ownerLink, divider, repoLink);
-
-  if (state.path) {
-    let accumulated = "";
-    for (const segment of state.path.split("/")) {
-      accumulated = accumulated ? `${accumulated}/${segment}` : segment;
-      const separator = document.createElement("span");
-      separator.setAttribute("aria-hidden", "true");
-      separator.textContent = "/";
-      const link = document.createElement("a");
-      link.href = `#tree/${encodeURIComponent(accumulated)}`;
-      link.textContent = segment;
-      fragment.append(separator, link);
-    }
-  }
-  els.breadcrumb.replaceChildren(fragment);
-}
-
-async function getPathCommit(path) {
-  const key = `${state.branch}:${path}`;
-  if (state.pathCommits.has(key)) return state.pathCommits.get(key);
-  try {
-    const commits = await githubRead(`/repos/${repoPath()}/commits?sha=${encodeURIComponent(state.branch)}&path=${encodeURIComponent(path)}&per_page=1`);
-    const value = commits[0] || null;
-    state.pathCommits.set(key, value);
-    return value;
-  } catch {
-    state.pathCommits.set(key, null);
     return null;
   }
 }
 
-async function loadPathCommits(entries, rowRefs, fallback) {
-  const visible = entries.filter((entry) => rowRefs.has(entry.path)).slice(0, 16);
-  await mapLimit(visible, 4, async (entry) => {
-    const commit = await getPathCommit(entry.path);
-    const refs = rowRefs.get(entry.path);
-    if (!commit || !refs) return;
-    refs.commitCell.textContent = commit.commit.message.split("\n")[0];
-    refs.updateCell.textContent = relativeTime(commit.commit.author.date);
-    if (entry.type === "blob") refs.meta.textContent = `${formatBytes(entry.size)} · ${relativeTime(commit.commit.author.date)}`;
-  });
-  if (visible.length > 0 && !fallback) {
-    setStatus(els.repo_status, `${entries.length} items on ${state.branch}.`);
-  }
-}
-
-async function mapLimit(items, limit, callback) {
-  let cursor = 0;
-  async function worker() {
-    while (cursor < items.length) {
-      const index = cursor;
-      cursor += 1;
-      await callback(items[index]);
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-}
-
-function renderCommits() {
-  if (state.commits.length === 0) {
-    els.commits_list.replaceChildren();
-    setStatus(els.commits_status, "No commits were found on this branch.");
-    return;
-  }
-  setStatus(els.commits_status, `${state.commits.length >= 30 ? "30+" : state.commits.length} recent commits on ${state.branch}.`);
-  els.commits_list.replaceChildren(...state.commits.map((commit) => {
-    const item = document.createElement("li");
-    item.className = "commit-item";
-    const avatar = document.createElement("span");
-    avatar.className = "avatar avatar-small";
-    setAvatar(avatar, commit.author?.avatar_url, commit.author?.login || commit.commit.author.name);
-    const body = document.createElement("div");
-    body.className = "commit-body";
-    const title = document.createElement("p");
-    title.className = "commit-title";
-    title.textContent = commit.commit.message.split("\n")[0];
-    const meta = document.createElement("p");
-    meta.className = "commit-meta";
-    const author = document.createElement("span");
-    author.textContent = commit.author?.login || commit.commit.author.name;
-    const dot = document.createElement("span");
-    dot.setAttribute("aria-hidden", "true");
-    dot.textContent = "·";
-    const time = document.createElement("span");
-    time.textContent = relativeTime(commit.commit.author.date);
-    const sha = document.createElement("code");
-    sha.className = "commit-sha";
-    sha.textContent = commit.sha.slice(0, 7);
-    meta.append(author, dot, time, sha);
-    body.append(title, meta);
-    const actions = document.createElement("div");
-    actions.className = "commit-actions";
-    const copy = document.createElement("button");
-    copy.className = "btn btn-compact";
-    copy.type = "button";
-    copy.dataset.copySha = commit.sha;
-    copy.append(icon("copy"), document.createTextNode("Copy SHA"));
-    const link = document.createElement("a");
-    link.className = "btn btn-compact";
-    link.href = commitUrl(commit.sha);
-    link.target = "_blank";
-    link.rel = "noreferrer";
-    link.append(icon("external"), document.createTextNode("View"));
-    actions.append(copy, link);
-    item.append(avatar, body, actions);
-    return item;
-  }));
-}
-
-function renderBranches() {
-  if (state.branches.length === 0) {
-    els.branches_list.replaceChildren();
-    setStatus(els.branches_status, "No branches are available.");
-    return;
-  }
-  setStatus(els.branches_status, `${state.branches.length} ${state.branches.length === 1 ? "branch" : "branches"}.`);
-  els.branches_list.replaceChildren(...state.branches.map((branch) => {
-    const item = document.createElement("li");
-    item.className = "branch-item";
-    const main = document.createElement("div");
-    main.className = "branch-item-main";
-    main.append(icon("branch"));
-    const name = document.createElement("strong");
-    name.textContent = branch.name;
-    const sha = document.createElement("span");
-    sha.textContent = branch.commit.sha.slice(0, 7);
-    main.append(name, sha);
-    const action = document.createElement("button");
-    action.className = "btn btn-compact";
-    action.type = "button";
-    action.dataset.switchBranch = branch.name;
-    action.textContent = branch.name === state.branch ? "Current" : "Switch";
-    if (branch.name === state.branch) action.disabled = true;
-    item.append(main, action);
-    return item;
-  }));
-}
-
-function populateBranchSelectors() {
-  const selectors = [els.repo_branch_select, els.branch_source, els.commit_branch, els.pr_head, els.pr_base].filter(Boolean);
-  for (const select of selectors) {
-    const previous = select.value;
-    select.replaceChildren();
-    const choices = select === els.pr_head
-      ? state.branches.filter((branch) => branch.name !== (state.repo?.default_branch || CONFIG.defaultBranch))
-      : state.branches;
-    if (choices.length === 0) {
-      const option = document.createElement("option");
-      option.value = "";
-      option.textContent = "No branches available";
-      select.append(option);
-      continue;
-    }
-    for (const branch of choices) {
-      const option = document.createElement("option");
-      option.value = branch.name;
-      option.textContent = branch.name;
-      select.append(option);
-    }
-    if (choices.some((branch) => branch.name === previous)) {
-      select.value = previous;
-    } else {
-      select.value = select === els.repo_branch_select || select === els.pr_base
-        ? (state.repo?.default_branch || CONFIG.defaultBranch)
-        : choices[0].name;
-    }
-  }
-  if (els.repo_branch_select) els.repo_branch_select.value = state.branch;
-  if (els.commit_branch) {
-    const preferred = state.branches.find((branch) => branch.name === state.branch) ? state.branch : els.commit_branch.value;
-    els.commit_branch.value = preferred;
-  }
-  if (els.branch_source) {
-    els.branch_source.value = state.repo?.default_branch || CONFIG.defaultBranch;
-  }
-  if (els.pr_base) els.pr_base.value = state.repo?.default_branch || CONFIG.defaultBranch;
-}
-
-async function switchBranch(branch) {
-  if (!branch || branch === state.branch) return;
-  setStatus(els.repo_status, `Switching to ${branch}…`);
+function writeStore(key, value) {
   try {
-    await loadBranchData(branch);
-    renderBranches();
-    populateBranchSelectors();
-    if (state.view === "file") {
-      window.location.hash = `#file/${encodeURIComponent(state.filePath)}`;
-    } else {
-      window.location.hash = "#code";
-    }
-  } catch (error) {
-    els.repo_error.textContent = readableError(error);
-    showElement(els.repo_error, true);
-    setStatus(els.repo_status, "The branch could not be loaded.");
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* private mode: persistence is optional */
   }
 }
 
-function showView(view) {
-  state.view = view;
-  for (const section of els.views) {
-    section.hidden = section.id !== `view-${view}`;
+function removeStore(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    /* ignore */
   }
-  const active = view === "file" ? "code" : view;
-  for (const link of els.navLinks) {
+}
+
+function toast(message, tone = "lead") {
+  const node = el("p", { class: `toast tone-${tone}`, text: message });
+  $("toast-region").append(node);
+  setTimeout(() => node.remove(), 6000);
+}
+
+function setStatus(id, message) {
+  const node = $(id);
+  if (node) {
+    node.textContent = message || "";
+  }
+}
+
+function setError(id, error) {
+  const node = $(id);
+  if (!node) {
+    return;
+  }
+  node.textContent = error ? (error instanceof Error ? error.message : String(error)) : "";
+  node.hidden = !error;
+}
+
+async function api(path, options = {}) {
+  const headers = { Accept: "application/json" };
+  if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    headers["X-Saif-Git-Action"] = "1";
+  }
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method: options.method || "GET",
+      credentials: "include",
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+  } catch {
+    throw new ApiClientError("The API could not be reached. Check that the Worker is running and reachable.", 0, "NETWORK");
+  }
+
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new ApiClientError(data?.error || `The request failed with HTTP ${response.status}.`, response.status, data?.errorCode || "");
+  }
+  return data;
+}
+
+function repoKey(repo) {
+  return `${repo.owner}/${repo.name}`;
+}
+
+function githubUrl(repo, suffix = "") {
+  return `${repo.githubUrl || `https://github.com/${repoKey(repo)}`}${suffix}`;
+}
+
+function fileApiPath(repo, kind, path) {
+  return `/repositories/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/${kind}/default${path ? `/${encodeURI(path)}` : ""}`;
+}
+
+const VIEWS = ["landing", "projects", "dashboard", "code", "file", "commits", "editor"];
+const REPO_VIEWS = new Set(["code", "tree", "file", "commits", "editor"]);
+const LEGACY_VIEWS = { workbench: "editor", workspace: "dashboard", branches: "code", search: "projects" };
+
+function parseRoute() {
+  const parts = window.location.hash.replace(/^#/u, "").split("/").filter(Boolean).map(decodeURIComponent);
+
+  if (parts[0] === "repo" && parts[1] && parts[2]) {
+    const repo = `${parts[1]}/${parts[2]}`;
+    const view = parts[3] || "code";
+    if (view === "tree" || view === "file") {
+      return { repo, view, path: parts.slice(4).join("/") };
+    }
+    return { repo, view: REPO_VIEWS.has(view) ? view : "code", path: "" };
+  }
+
+  return { repo: "", view: LEGACY_VIEWS[parts[0]] || parts[0] || "landing", path: "" };
+}
+
+function showView(name) {
+  const active = name === "tree" ? "code" : name;
+  for (const view of VIEWS) {
+    const node = $(`view-${view}`);
+    if (node) {
+      node.hidden = view !== active;
+    }
+  }
+  for (const link of document.querySelectorAll(".sidebar [data-view]")) {
     if (link.dataset.view === active) {
       link.setAttribute("aria-current", "page");
     } else {
       link.removeAttribute("aria-current");
     }
   }
-  document.title = VIEW_TITLES[view] || "Saif Git";
-  if (els.mobile_nav_dialog.open) els.mobile_nav_dialog.close();
 }
 
-function routeFromHash() {
-  const raw = window.location.hash.replace(/^#/u, "");
-  if (raw.startsWith("file/")) {
-    return { view: "file", path: decodeURIComponent(raw.slice(5)) };
-  }
-  if (raw.startsWith("tree/")) {
-    return { view: "code", path: decodeURIComponent(raw.slice(5)) };
-  }
-  if (["code", "commits", "branches", "workspace", "workbench"].includes(raw)) {
-    return { view: raw, path: "" };
-  }
-  return { view: "code", path: "" };
-}
+function renderSessionArea() {
+  const area = $("session-area");
+  area.textContent = "";
 
-function applyRoute() {
-  const route = routeFromHash();
-  state.path = route.path;
-  showView(route.view);
-  if (route.view === "code") {
-    renderTree();
-  } else if (route.view === "file") {
-    openFile(route.path);
-  } else if (route.view === "workspace") {
-    loadWorkspace();
-  } else if (route.view === "workbench") {
-    renderWorkbench();
-  }
-}
-
-async function openFile(path) {
-  state.filePath = path;
-  showView("file");
-  const baseName = path.split("/").pop() || path;
-  setText(els.file_title, baseName);
-  setText(els.file_meta, `${state.branch} · ${path}`);
-  els.file_github_link.href = blobUrl(path);
-  els.file_download_link.href = rawUrl(path);
-  els.file_error.hidden = true;
-  setStatus(els.file_status, "Loading file…");
-  els.file_content.replaceChildren(Object.assign(document.createElement("p"), {
-    className: "empty-cell",
-    textContent: "Loading file…",
-  }));
-  renderFileBreadcrumb(path);
-
-  if (!state.treeByPath.has(path)) {
-    els.file_error.textContent = "This file does not exist on the selected branch.";
-    showElement(els.file_error, true);
-    setStatus(els.file_status, "File unavailable.");
-    return;
-  }
-
-  try {
-    const response = await fetch(rawUrl(path), { signal: AbortSignal.timeout(20_000) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const contentType = response.headers.get("content-type") || "";
-    if (!/text|json|javascript|xml|svg|yaml|toml/u.test(contentType)) {
-      throw new Error("This file type cannot be previewed as text.");
-    }
-    const text = await response.text();
-    if (text.includes("\u0000")) {
-      throw new Error("This file appears to be binary.");
-    }
-    state.fileContent = text;
-    renderFileCode(text);
-    setStatus(els.file_status, `${formatBytes(new TextEncoder().encode(text).byteLength)} · ${text.split("\n").length} lines`);
-  } catch (error) {
-    state.fileContent = "";
-    els.file_content.replaceChildren(Object.assign(document.createElement("p"), {
-      className: "empty-cell",
-      textContent: "Preview unavailable.",
-    }));
-    els.file_error.textContent = readableError(error);
-    showElement(els.file_error, true);
-    setStatus(els.file_status, "The file could not be loaded.");
-  }
-}
-
-function renderFileBreadcrumb(path) {
-  const fragment = document.createDocumentFragment();
-  const root = document.createElement("a");
-  root.href = "#code";
-  root.textContent = CONFIG.repo;
-  fragment.append(root);
-  let accumulated = "";
-  path.split("/").forEach((segment, index, segments) => {
-    accumulated = accumulated ? `${accumulated}/${segment}` : segment;
-    const divider = document.createElement("span");
-    divider.setAttribute("aria-hidden", "true");
-    divider.textContent = "/";
-    if (index === segments.length - 1) {
-      const current = document.createElement("span");
-      current.textContent = segment;
-      fragment.append(divider, current);
-    } else {
-      const link = document.createElement("a");
-      link.href = `#tree/${encodeURIComponent(accumulated)}`;
-      link.textContent = segment;
-      fragment.append(divider, link);
-    }
-  });
-  els.file_breadcrumb.replaceChildren(fragment);
-}
-
-function renderFileCode(text) {
-  const lines = text.split("\n");
-  const limited = lines.slice(0, 5000);
-  const fragment = document.createDocumentFragment();
-  limited.forEach((line, index) => {
-    const row = document.createElement("span");
-    row.className = "code-line";
-    const number = document.createElement("span");
-    number.className = "line-number";
-    number.setAttribute("aria-hidden", "true");
-    number.textContent = String(index + 1);
-    const code = document.createElement("code");
-    code.textContent = line || " ";
-    row.append(number, code);
-    fragment.append(row);
-  });
-  if (lines.length > limited.length) {
-    const note = document.createElement("p");
-    note.className = "empty-cell";
-    note.textContent = `Preview truncated at ${limited.length} lines. Use GitHub or Download for the complete file.`;
-    fragment.append(note);
-  }
-  els.file_content.replaceChildren(fragment);
-  els.file_content.scrollTop = 0;
-}
-
-async function loadWorkspace() {
-  if (state.workspaceLoaded) return;
-  state.workspaceLoaded = true;
-  setStatus(els.workspace_status, "Loading workspace records…");
-  els.workspace_error.hidden = true;
-  els.workspace_notice.hidden = true;
-  els.companies_error.hidden = true;
-  els.tasks_error.hidden = true;
-
-  let manifest = null;
-  let remote = false;
-  try {
-    const response = await fetch(rawUrl("data/manifest.json"), { signal: AbortSignal.timeout(20_000) });
-    if (response.ok) {
-      manifest = await response.json();
-      remote = true;
-    }
-  } catch {
-    manifest = null;
-  }
-
-  if (!manifest) {
-    try {
-      manifest = await fetchJson("data/manifest.json");
-      els.workspace_notice.textContent = "The GitHub repository does not contain data/manifest.json yet. Showing the records bundled with this deployment.";
-      showElement(els.workspace_notice, true);
-    } catch {
-      manifest = { companies: [], tasks: [] };
-    }
-  }
-
-  const readRecord = async (path) => {
-    if (remote) {
-      const response = await fetch(rawUrl(path), { signal: AbortSignal.timeout(20_000) });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return response.json();
-    }
-    return fetchJson(path);
-  };
-
-  const [companiesResult, tasksResult] = await Promise.allSettled([
-    Promise.all((manifest.companies || []).map(readRecord)),
-    Promise.all((manifest.tasks || []).map(readRecord)),
-  ]);
-
-  const companies = companiesResult.status === "fulfilled" ? companiesResult.value : [];
-  const tasks = tasksResult.status === "fulfilled" ? tasksResult.value : [];
-
-  if (companiesResult.status === "rejected") {
-    els.companies_error.textContent = readableError(companiesResult.reason);
-    showElement(els.companies_error, true);
-    renderEmptyTable(els.companies_body, "Companies are unavailable.", 4);
-  } else {
-    renderCompanies(companies);
-  }
-
-  if (tasksResult.status === "rejected") {
-    els.tasks_error.textContent = readableError(tasksResult.reason);
-    showElement(els.tasks_error, true);
-    renderEmptyTable(els.tasks_body, "Tasks are unavailable.", 5);
-  } else {
-    renderTasks(tasks);
-  }
-
-  setText(els.company_count, companiesResult.status === "fulfilled" ? String(companies.length) : "—");
-  setText(els.task_count, tasksResult.status === "fulfilled" ? String(tasks.length) : "—");
-  setText(els.company_section_count, companiesResult.status === "fulfilled" ? String(companies.length) : "—");
-  setText(els.task_section_count, tasksResult.status === "fulfilled" ? String(tasks.length) : "—");
-  setStatus(els.workspace_status, companiesResult.status === "fulfilled" && tasksResult.status === "fulfilled"
-    ? `Loaded ${companies.length} companies and ${tasks.length} tasks.`
-    : "Some workspace records could not be loaded.");
-}
-
-function renderEmptyTable(body, message, count) {
-  body.replaceChildren(emptyRow(count, message));
-}
-
-function displayText(value) {
-  if (typeof value === "string" && value.trim() !== "") return value;
-  if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  return "—";
-}
-
-function createCell(value, className = "") {
-  const cell = document.createElement("td");
-  cell.textContent = displayText(value);
-  if (className) cell.className = className;
-  return cell;
-}
-
-function createRowHeader(value) {
-  const heading = document.createElement("th");
-  heading.scope = "row";
-  heading.textContent = displayText(value);
-  return heading;
-}
-
-function createStatusBadge(value) {
-  const status = displayText(value);
-  const tones = {
-    Active: "tone-success",
-    Done: "tone-success",
-    "In Progress": "tone-progress",
-    Lead: "tone-lead",
-    Inactive: "tone-muted",
-    Todo: "tone-muted",
-  };
-  const badge = document.createElement("span");
-  badge.className = `status-badge ${tones[status] || "tone-muted"}`;
-  badge.textContent = status;
-  return badge;
-}
-
-function renderCompanies(records) {
-  if (records.length === 0) {
-    renderEmptyTable(els.companies_body, "No companies have been added yet.", 4);
-    return;
-  }
-  records.sort((left, right) => String(left.name || "").localeCompare(String(right.name || "")));
-  els.companies_body.replaceChildren(...records.map((record) => {
-    const row = document.createElement("tr");
-    const status = document.createElement("td");
-    status.append(createStatusBadge(record.status));
-    row.append(
-      createRowHeader(record.name),
-      createCell(record.industry),
-      status,
-      createCell(record.contact_email, "email-cell"),
+  if (state.session?.authenticated) {
+    const login = state.session.login || "?";
+    area.append(
+      el("span", { class: "user-chip" }, [
+        el("span", { class: "avatar avatar-small", "aria-hidden": "true", text: login.slice(0, 2).toUpperCase() }),
+        el("span", { class: "user-name", text: login }),
+      ]),
+      el("button", { class: "btn btn-compact", type: "button", onclick: signOut }, withIcon("logout", "Sign out")),
     );
-    return row;
-  }));
-}
-
-function renderTasks(records) {
-  if (records.length === 0) {
-    renderEmptyTable(els.tasks_body, "No tasks have been added yet.", 5);
     return;
   }
-  records.sort((left, right) => String(left.title || "").localeCompare(String(right.title || "")));
-  els.tasks_body.replaceChildren(...records.map((record) => {
-    const row = document.createElement("tr");
-    const status = document.createElement("td");
-    status.append(createStatusBadge(record.status));
-    row.append(
-      createRowHeader(record.title),
-      createCell(record.description, "description-cell"),
-      status,
-      createCell(record.assignee),
-      createCell(record.due_date ? formatDate(record.due_date, { dateStyle: "medium", timeStyle: "short" }) : "—"),
-    );
-    return row;
-  }));
-}
 
-function setFormBusy(form, busy) {
-  if (!form) return;
-  for (const control of form.elements) {
-    if ("disabled" in control) control.disabled = busy;
-  }
-}
-
-async function createBranch(event) {
-  event.preventDefault();
-  const form = els.branch_form;
-  const name = els.branch_name.value.trim();
-  const from = els.branch_source.value;
-  setFormBusy(form, true);
-  setStatus(els.branch_status, "Creating branch…");
-  try {
-    const result = await apiRequest("branches", { method: "POST", body: { name, from } });
-    setStatus(els.branch_status, `Created ${result.branch}.`, "success");
-    toast(`Branch ${result.branch} created.`);
-    els.branch_name.value = "";
-    await refreshBranches();
-    if (els.commit_branch) els.commit_branch.value = result.branch;
-    if (els.pr_head && [...els.pr_head.options].some((option) => option.value === result.branch)) els.pr_head.value = result.branch;
-  } catch (error) {
-    setStatus(els.branch_status, readableError(error), "error");
-  } finally {
-    setFormBusy(form, false);
-  }
-}
-
-async function loadEditableFile() {
-  const path = els.commit_path.value.trim();
-  const branch = els.commit_branch.value;
-  if (!path) {
-    setStatus(els.commit_file_status, "Enter a file path first.", "error");
-    return;
-  }
-  setStatus(els.commit_file_status, "Loading file…");
-  try {
-    const response = await fetch(rawUrl(path, branch), { signal: AbortSignal.timeout(20_000) });
-    if (response.ok) {
-      els.commit_content.value = await response.text();
-      setStatus(els.commit_file_status, `Loaded ${path} from ${branch}.`, "success");
-    } else if (response.status === 404) {
-      els.commit_content.value = "";
-      setStatus(els.commit_file_status, "The file does not exist on this branch. Committing will create it.");
-    } else {
-      throw new Error(`HTTP ${response.status}`);
-    }
-  } catch (error) {
-    setStatus(els.commit_file_status, readableError(error), "error");
-  }
-}
-
-async function commitFile(event) {
-  event.preventDefault();
-  const form = els.commit_form;
-  setFormBusy(form, true);
-  setStatus(els.commit_status, "Committing file…");
-  try {
-    const result = await apiRequest("commit", {
-      method: "POST",
-      body: {
-        branch: els.commit_branch.value,
-        path: els.commit_path.value.trim(),
-        content: els.commit_content.value,
-        message: els.commit_message.value.trim(),
-      },
-    });
-    const message = result.commit ? `Committed ${result.commit.slice(0, 7)}.` : "The file was committed.";
-    setStatus(els.commit_status, message, "success");
-    toast(message);
-    els.commit_message.value = "";
-    if (els.commit_branch.value === state.branch) {
-      await loadBranchData(state.branch);
-    }
-    await refreshBranches();
-  } catch (error) {
-    setStatus(els.commit_status, readableError(error), "error");
-  } finally {
-    setFormBusy(form, false);
-  }
-}
-
-async function createPullRequest(event) {
-  event.preventDefault();
-  const form = els.pr_form;
-  setFormBusy(form, true);
-  setStatus(els.pr_status, "Opening pull request…");
-  try {
-    const result = await apiRequest("pulls", {
-      method: "POST",
-      body: {
-        title: els.pr_title.value.trim(),
-        head: els.pr_head.value,
-        base: els.pr_base.value,
-        body: els.pr_body.value,
-      },
-    });
-    els.pr_title.value = "";
-    els.pr_body.value = "";
-    await loadPullRequests();
-    setStatus(els.pr_status, `Opened pull request #${result.pull.number}.`, "success");
-    toast(`Pull request #${result.pull.number} opened.`);
-  } catch (error) {
-    setStatus(els.pr_status, readableError(error), "error");
-  } finally {
-    setFormBusy(form, false);
-  }
-}
-
-async function loadPullRequests() {
-  if (!state.session) return;
-  setStatus(els.pr_status, "Loading open pull requests…");
-  try {
-    const data = await apiRequest("pulls?state=open");
-    state.openPulls = data.pulls || [];
-    renderPullRequests();
-    setStatus(els.pr_status, `${state.openPulls.length} open pull ${state.openPulls.length === 1 ? "request" : "requests"}.`);
-  } catch (error) {
-    setStatus(els.pr_status, readableError(error), "error");
-  }
-}
-
-function renderPullRequests() {
-  if (state.openPulls.length === 0) {
-    const item = document.createElement("li");
-    item.className = "empty-cell";
-    item.textContent = "No open pull requests.";
-    els.pr_list.replaceChildren(item);
-    return;
-  }
-  els.pr_list.replaceChildren(...state.openPulls.map((pull) => {
-    const item = document.createElement("li");
-    item.className = "pr-item";
-    const main = document.createElement("div");
-    main.className = "pr-main";
-    const title = document.createElement("p");
-    title.className = "pr-title";
-    title.textContent = `#${pull.number} ${pull.title}`;
-    const meta = document.createElement("p");
-    meta.className = "pr-meta";
-    meta.textContent = `${pull.author} · ${pull.head} → ${pull.base}${pull.mergeableState && pull.mergeableState !== "unknown" ? ` · ${pull.mergeableState}` : ""}`;
-    main.append(title, meta);
-    const actions = document.createElement("div");
-    actions.className = "pr-actions";
-    const link = document.createElement("a");
-    link.className = "btn btn-compact";
-    link.href = pull.htmlUrl;
-    link.target = "_blank";
-    link.rel = "noreferrer";
-    link.append(icon("external"), document.createTextNode("Review"));
-    const merge = document.createElement("button");
-    merge.className = "btn btn-compact btn-danger";
-    merge.type = "button";
-    merge.dataset.mergePull = String(pull.number);
-    merge.append(icon("merge"), document.createTextNode("Merge"));
-    actions.append(link, merge);
-    item.append(main, actions);
-    return item;
-  }));
-}
-
-function openMergeDialog(number) {
-  const pull = state.openPulls.find((item) => item.number === Number(number));
-  if (!pull) return;
-  state.pendingMerge = pull;
-  setText(els.merge_title, `Merge pull request #${pull.number}?`);
-  setText(els.merge_meta, `${pull.title} · ${pull.head} → ${pull.base}`);
-  setStatus(els.merge_status, "");
-  els.merge_dialog.showModal();
-}
-
-async function performMerge(pull) {
-  if (!pull) return;
-  state.pendingMerge = null;
-  toast(`Merging pull request #${pull.number}…`);
-  try {
-    const result = await apiRequest(`pulls/${pull.number}/merge`, {
-      method: "POST",
-      body: { merge_method: "merge" },
-    });
-    if (result.merged) {
-      toast(`Pull request #${pull.number} merged.`);
-      await loadPullRequests();
-      await refreshBranches();
-      await loadBranchData(state.branch);
-    } else {
-      toast(result.message || `Pull request #${pull.number} was not merged.`, { error: true });
-    }
-  } catch (error) {
-    toast(readableError(error), { error: true });
-  }
+  area.append(el("a", { class: "btn btn-compact sign-in-link", href: `${API_BASE}/auth/login` }, withIcon("github", "Sign in with GitHub")));
 }
 
 async function signOut() {
-  els.sign_out_button.disabled = true;
-  setStatus(els.sign_out_status, "Signing out…");
   try {
-    await apiRequest("auth/logout", { method: "POST" });
-    state.session = null;
-    state.openPulls = [];
-    renderSession();
-    renderWorkbench();
-    setStatus(els.sign_out_status, "Signed out.", "success");
-    toast("Signed out.");
+    await api("/auth/logout", { method: "POST", body: {} });
   } catch (error) {
-    setStatus(els.sign_out_status, readableError(error), "error");
-  } finally {
-    els.sign_out_button.disabled = false;
+    toast(error.message, "muted");
   }
+  state.session = { authenticated: false, oauthConfigured: state.session?.oauthConfigured };
+  state.repositories = [];
+  renderSessionArea();
+  window.location.hash = "#landing";
+  renderLanding();
+  toast("Signed out of this workspace.", "lead");
 }
 
-function openSearch() {
-  if (els.search_dialog.open) return;
-  els.search_input.value = "";
-  renderSearchResults("");
-  els.search_dialog.showModal();
-  requestAnimationFrame(() => {
-    els.search_input.focus();
-    els.search_input.select();
-  });
+function requireSignIn(error) {
+  if (error.status !== 401) {
+    return false;
+  }
+  state.session = { ...state.session, authenticated: false };
+  renderSessionArea();
+  setStatus("landing-status", `${error.message} Sign in again if your session expired.`);
+  showView("landing");
+  return true;
 }
 
-function renderSearchResults(query) {
-  const needle = query.trim().toLowerCase();
-  const results = [];
-  const views = [
-    { label: "Code", hint: "View", icon: "code", hash: "#code" },
-    { label: "Commits", hint: "View", icon: "commit", hash: "#commits" },
-    { label: "Branches", hint: "View", icon: "branch", hash: "#branches" },
-    { label: "Companies & tasks", hint: "View", icon: "database", hash: "#workspace" },
-    { label: "Collaborate", hint: "View", icon: "pencil", hash: "#workbench" },
+function renderLanding() {
+  const status = $("landing-status");
+  const button = $("landing-sign-in");
+
+  if (!state.session?.oauthConfigured) {
+    status.textContent = "GitHub sign-in is not configured on this Worker yet, so records cannot be loaded.";
+    button.hidden = true;
+    return;
+  }
+
+  button.hidden = Boolean(state.session?.authenticated);
+  status.textContent = state.session?.authenticated
+    ? "Signed in. Open the dashboard for records or pick a project."
+    : "Sign in with an approved GitHub account to read records and stage commits.";
+}
+
+function rememberRecent(key) {
+  const recent = (readStore(KEYS.recent) || []).filter((item) => item !== key);
+  recent.unshift(key);
+  writeStore(KEYS.recent, recent.slice(0, RECENT_LIMIT));
+}
+
+function relativeTime(value) {
+  if (!value) {
+    return "unknown";
+  }
+  const then = new Date(value).getTime();
+  if (Number.isNaN(then)) {
+    return String(value);
+  }
+  const minutes = Math.round((Date.now() - then) / 60000);
+  if (minutes < 1) {
+    return "just now";
+  }
+  if (minutes < 60) {
+    return `${minutes} min ago`;
+  }
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) {
+    return `${hours} h ago`;
+  }
+  const days = Math.round(hours / 24);
+  return days < 31 ? `${days} d ago` : new Date(then).toLocaleDateString();
+}
+
+function formatBytes(size) {
+  const bytes = Number(size) || 0;
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function parentPath(path) {
+  return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+}
+
+function renderRepositoryContext() {
+  $("repository-context").textContent = state.repo ? repoKey(state.repo) : "";
+
+  const links = $("github-links");
+  links.textContent = "";
+  if (!state.repo) {
+    links.append(el("p", { class: "muted", text: "Choose a project to see GitHub links." }));
+    return;
+  }
+
+  const targets = [
+    ["Repository", githubUrl(state.repo), "github"],
+    ["Branches", githubUrl(state.repo, "/branches"), "branch"],
+    ["Issues", githubUrl(state.repo, "/issues"), "alert"],
+    ["Pull requests", githubUrl(state.repo, "/pulls"), "commit"],
+    ["Actions", githubUrl(state.repo, "/actions"), "settings"],
+    ["Settings", githubUrl(state.repo, "/settings"), "settings"],
   ];
-  for (const view of views) {
-    if (!needle || view.label.toLowerCase().includes(needle)) results.push(view);
+  for (const [label, href, iconName] of targets) {
+    links.append(
+      el("a", { class: "nav-item", href, target: "_blank", rel: "noreferrer" }, [
+        icon(iconName),
+        el("span", { text: label }),
+        icon("external", "nav-external-icon"),
+      ]),
+    );
+  }
+}
+
+async function loadRepositoryContext() {
+  try {
+    state.repo = await api(`/repositories/${encodeURIComponent(state.repo.owner)}/${encodeURIComponent(state.repo.name)}`);
+    renderRepositoryContext();
+    renderEditor();
+    $("stage-new-file").hidden = !state.repo.permissions?.push;
+  } catch (error) {
+    if (!requireSignIn(error)) {
+      setError("repo-error", error);
+    }
+  }
+}
+
+async function renderProjects() {
+  const grid = $("projects-grid");
+  setStatus("projects-status", "Loading repositories…");
+  setError("projects-error", null);
+
+  try {
+    const data = await api(`/projects?scope=${encodeURIComponent(state.scope)}`);
+    state.repositories = data.repositories || [];
+    setStatus("projects-status", `${state.repositories.length} repositories in the ${data.scope} scope.`);
+    paintProjectCards();
+  } catch (error) {
+    grid.textContent = "";
+    setStatus("projects-status", "");
+    if (!requireSignIn(error)) {
+      setError("projects-error", error);
+    }
+  }
+}
+
+function paintProjectCards() {
+  const grid = $("projects-grid");
+  const term = state.filter.trim().toLowerCase();
+  const matches = state.repositories.filter((repo) => repoKey(repo).toLowerCase().includes(term));
+
+  grid.textContent = "";
+  if (!matches.length) {
+    grid.append(el("p", { class: "empty-cell", text: term ? `No repository matches “${term}”.` : "No repositories in this scope." }));
+    return;
   }
 
-  if (needle) {
-    for (const item of state.tree.filter((entry) => entry.type === "blob" && entry.path.toLowerCase().includes(needle)).slice(0, 8)) {
-      results.push({ label: item.path, hint: "File", icon: "file", hash: `#file/${encodeURIComponent(item.path)}` });
-    }
-    for (const commit of state.commits.filter((item) => `${item.commit.message} ${item.sha} ${item.author?.login || ""}`.toLowerCase().includes(needle)).slice(0, 5)) {
-      results.push({ label: commit.commit.message.split("\n")[0], hint: commit.sha.slice(0, 7), icon: "commit", href: commitUrl(commit.sha) });
-    }
-    for (const branch of state.branches.filter((item) => item.name.toLowerCase().includes(needle)).slice(0, 5)) {
-      results.push({ label: branch.name, hint: "Branch", icon: "branch", branch: branch.name });
-    }
-  }
-
-  const unique = results.filter((result, index, all) => all.findIndex((item) => `${item.label}:${item.hint}` === `${result.label}:${result.hint}`) === index).slice(0, 14);
-  els.search_results.replaceChildren(...unique.map((result, index) => {
-    const item = document.createElement("li");
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "search-result";
-    button.dataset.resultIndex = String(index);
-    button.append(icon(result.icon));
-    const label = document.createElement("span");
-    label.textContent = result.label;
-    const hint = document.createElement("small");
-    hint.textContent = result.hint;
-    button.append(label, hint);
-    button.addEventListener("click", () => {
-      els.search_dialog.close();
-      if (result.href) {
-        window.open(result.href, "_blank", "noopener,noreferrer");
-      } else if (result.branch) {
-        switchBranch(result.branch);
-      } else if (result.hash) {
-        window.location.hash = result.hash;
+  if (!term) {
+    const recent = (readStore(KEYS.recent) || []).filter((key) => key.includes("/"));
+    if (recent.length) {
+      const row = el("div", { class: "recent-row" }, [el("span", { class: "muted", text: "Recent" })]);
+      for (const key of recent) {
+        row.append(el("a", { class: "chip", href: `#repo/${key}/code`, text: key }));
       }
-    });
-    item.append(button);
-    return item;
-  }));
+      grid.append(row);
+    }
+  }
 
-  if (unique.length === 0) {
-    setStatus(els.search_status, `No matches for “${query.trim()}”.`);
-  } else {
-    setStatus(els.search_status, `${unique.length} ${unique.length === 1 ? "result" : "results"}.`);
+  for (const repo of matches) {
+    const key = repoKey(repo);
+    grid.append(
+      el("article", { class: "repo-card" }, [
+        el("div", { class: "repo-card-head" }, [
+          el("a", { class: "repo-card-title", href: `#repo/${key}/code`, text: repo.name }),
+          el("span", { class: `status-badge ${repo.private ? "tone-muted" : "tone-lead"}`, text: repo.private ? "Private" : "Public" }),
+        ]),
+        el("p", { class: "repo-card-description", text: repo.description || "No description" }),
+        el("p", { class: "repo-card-meta", text: `${key} · ${repo.defaultBranch} · updated ${relativeTime(repo.updatedAt)}` }),
+        el("div", { class: "repo-card-actions" }, [
+          el("a", { class: "btn btn-compact", href: `#repo/${key}/code` }, withIcon("code", "Code")),
+          el("a", { class: "btn btn-compact", href: `#repo/${key}/commits` }, withIcon("commit", "Commits")),
+          repo.permissions?.push ? el("a", { class: "btn btn-compact", href: `#repo/${key}/editor` }, withIcon("pencil", "Changes")) : null,
+          el("a", { class: "btn btn-compact", href: githubUrl(repo), target: "_blank", rel: "noreferrer" }, withIcon("external", "GitHub")),
+        ]),
+      ]),
+    );
   }
 }
 
-function handleGlobalKeydown(event) {
-  const target = event.target;
-  const editing = target instanceof HTMLElement && (
-    target.matches("input, textarea, select") || target.isContentEditable
+function paintBreadcrumb(containerId, repo, segments) {
+  const node = $(containerId);
+  node.textContent = "";
+  node.append(el("a", { href: "#projects", text: "Projects" }));
+  node.append(el("span", { class: "crumb-sep", "aria-hidden": "true", text: "/" }));
+  node.append(el("a", { href: `#repo/${repoKey(repo)}/code`, text: repo.name }));
+  for (const segment of segments) {
+    node.append(el("span", { class: "crumb-sep", "aria-hidden": "true", text: "/" }));
+    node.append(segment.href ? el("a", { href: segment.href, text: segment.label }) : el("span", { text: segment.label }));
+  }
+}
+
+async function renderTree(path) {
+  const repo = state.repo;
+  const body = $("repo-tree-body");
+  body.textContent = "";
+  $("current-path-label").textContent = path ? `/${path}` : "/";
+  paintBreadcrumb(
+    "repo-crumb",
+    repo,
+    path
+      ? path.split("/").map((label, index, list) => ({
+          label,
+          href: index === list.length - 1 ? "" : `#repo/${repoKey(repo)}/tree/${encodeURI(list.slice(0, index + 1).join("/"))}`,
+        }))
+      : [],
   );
-  if (event.key === "/" && !editing && !event.metaKey && !event.ctrlKey && !event.altKey) {
-    event.preventDefault();
-    openSearch();
+  setStatus("repo-status", "Loading files…");
+  setError("repo-error", null);
+
+  try {
+    const data = await api(fileApiPath(repo, "tree", path));
+    $("repo-title").textContent = repo.name;
+    $("repo-visibility").textContent = repo.private ? "Private repository" : "Public repository";
+    $("repo-branch").textContent = data.branch;
+    $("repo-github-link").href = githubUrl(repo);
+    setStatus("repo-status", `${data.entries.length} entries in /${data.path}`);
+
+    if (path) {
+      body.append(el("tr", {}, [el("td", { colspan: "3" }, [el("a", { class: "entry-link", href: `#repo/${repoKey(repo)}/tree/${encodeURI(parentPath(path))}`, text: ".." })])]));
+    }
+    for (const entry of data.entries) {
+      const href = entry.type === "tree" ? `#repo/${repoKey(repo)}/tree/${encodeURI(entry.path)}` : `#repo/${repoKey(repo)}/file/${encodeURI(entry.path)}`;
+      body.append(
+        el("tr", {}, [
+          el("td", {}, [el("a", { class: "entry-link", href }, [icon(entry.type === "tree" ? "folder" : "file"), el("span", { text: entry.name })])]),
+          el("td", { text: { tree: "Folder", link: "Link", blob: "File" }[entry.type] }),
+          el("td", { text: entry.type === "tree" ? "—" : formatBytes(entry.size) }),
+        ]),
+      );
+    }
+    if (!data.entries.length) {
+      body.append(el("tr", {}, [el("td", { colspan: "3", class: "empty-cell", text: "This folder is empty." })]));
+    }
+  } catch (error) {
+    setStatus("repo-status", "");
+    body.append(el("tr", {}, [el("td", { colspan: "3", class: "empty-cell", text: "The file list could not be loaded." })]));
+    if (!requireSignIn(error)) {
+      setError("repo-error", error);
+    }
   }
 }
 
-function bindEvents() {
-  els.search_button.addEventListener("click", openSearch);
-  els.find_file_button.addEventListener("click", openSearch);
-  els.search_close.addEventListener("click", () => els.search_dialog.close());
-  els.search_input.addEventListener("input", () => renderSearchResults(els.search_input.value));
-  els.search_input.addEventListener("keydown", (event) => {
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      els.search_results.querySelector("button")?.focus();
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      els.search_results.querySelector("button")?.click();
+async function renderFile(path) {
+  const repo = state.repo;
+  const panel = $("file-content");
+  panel.textContent = "";
+  state.file = null;
+  paintBreadcrumb("file-crumb", repo, [
+    ...path.split("/").map((label, index, list) => ({
+      label,
+      href: index === list.length - 1 ? "" : `#repo/${repoKey(repo)}/tree/${encodeURI(list.slice(0, index + 1).join("/"))}`,
+    })),
+  ]);
+  $("file-title").textContent = path.split("/").pop();
+  $("file-meta").textContent = "";
+  $("stage-this-file").hidden = true;
+  setStatus("file-status", "Loading file…");
+  setError("file-error", null);
+
+  try {
+    const data = await api(fileApiPath(repo, "file", path));
+    state.file = data;
+    $("file-meta").textContent = `${data.path} · ${formatBytes(data.size)} · ${data.branch}`;
+    $("file-github-link").href = data.githubUrl || githubUrl(repo, `/blob/${data.branch}/${encodeURI(data.path)}`);
+    $("stage-this-file").hidden = !data.editable;
+    setStatus("file-status", data.truncated ? "This file is larger than 1 MB, so it is only editable on GitHub." : "");
+
+    if (!data.editable) {
+      panel.append(el("p", { class: "empty-cell", text: "Contents are too large to show in the browser. Open the file on GitHub." }));
+      return;
+    }
+    panel.append(
+      ...data.content.split("\n").map((line, index) =>
+        el("div", { class: "code-line" }, [el("span", { class: "line-number", text: String(index + 1) }), el("span", { text: line })]),
+      ),
+    );
+  } catch (error) {
+    setStatus("file-status", "");
+    panel.append(el("p", { class: "empty-cell", text: "The file could not be loaded." }));
+    if (!requireSignIn(error)) {
+      setError("file-error", error);
+    }
+  }
+}
+
+async function renderCommits() {
+  const repo = state.repo;
+  const list = $("commits-list");
+  list.textContent = "";
+  $("commits-github-link").href = githubUrl(repo, `/commits/${encodeURIComponent(repo.defaultBranch || "")}`);
+  setStatus("commits-status", "Loading commits…");
+  setError("commits-error", null);
+
+  try {
+    const data = await api(`/repositories/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/commits`);
+    setStatus("commits-status", `${data.commits.length} recent commits on ${data.branch}.`);
+    for (const commit of data.commits) {
+      list.append(
+        el("li", { class: "commit-item" }, [
+          el("div", { class: "commit-body" }, [
+            el("a", { class: "commit-title", href: commit.htmlUrl || githubUrl(repo, `/commit/${commit.sha}`), target: "_blank", rel: "noreferrer", text: commit.message.split("\n")[0] }),
+            el("p", { class: "commit-meta", text: `${commit.author} · ${relativeTime(commit.authoredAt)}` }),
+          ]),
+          el("code", { class: "commit-sha", text: (commit.sha || "").slice(0, 7) }),
+        ]),
+      );
+    }
+    if (!data.commits.length) {
+      list.append(el("li", { class: "empty-cell", text: "GitHub returned no commits for this branch." }));
+    }
+  } catch (error) {
+    setStatus("commits-status", "");
+    if (!requireSignIn(error)) {
+      setError("commits-error", error);
+    }
+  }
+}
+
+async function renderDashboard() {
+  setStatus("dashboard-status", "Loading records…");
+  setError("dashboard-error", null);
+  $("dashboard-notice").hidden = true;
+
+  try {
+    const data = await api("/dashboard");
+    const companies = data.companies || [];
+    const tasks = data.tasks || [];
+    const sources = data.sources || [];
+
+    $("company-count").textContent = companies.length;
+    $("task-count").textContent = tasks.length;
+    $("source-count").textContent = sources.length;
+    $("company-section-count").textContent = companies.length;
+    $("task-section-count").textContent = tasks.length;
+    setStatus("dashboard-status", sources.length ? `Collected from ${sources.map((source) => `${source.owner}/${source.name}`).join(", ")}.` : "No dashboard sources are configured on this Worker.");
+
+    if (data.failures?.length) {
+      const notice = $("dashboard-notice");
+      notice.append(el("strong", { text: `${data.failures.length} source problem(s). ` }));
+      notice.append(data.failures.map((failure) => `${failure.owner}/${failure.name}: ${failure.reason}`).join(" "));
+      notice.hidden = false;
+    }
+
+    paintRecords("companies-body", companies, [["Name", "name"], ["Industry", "industry"], ["Status", "status"], ["Contact", "contact_email"]]);
+    paintRecords("tasks-body", tasks, [["Title", "title"], ["Description", "description"], ["Status", "status"], ["Assignee", "assignee"], ["Due", "due_date"]]);
+  } catch (error) {
+    for (const id of ["company-count", "task-count", "source-count"]) {
+      $(id).textContent = "—";
+    }
+    setStatus("dashboard-status", "");
+    if (!requireSignIn(error)) {
+      setError("dashboard-error", error);
+    }
+  }
+}
+
+function paintRecords(bodyId, records, columns) {
+  const body = $(bodyId);
+  body.textContent = "";
+  if (!records.length) {
+    body.append(el("tr", {}, [el("td", { colspan: String(columns.length + 1), class: "empty-cell", text: "No records were returned." })]));
+    return;
+  }
+
+  for (const item of records) {
+    const cells = columns.map(([label, field]) => {
+      const value = field === "due_date" ? formatDate(item.record?.[field]) : displayValue(item.record?.[field]);
+      if (label === "Status") {
+        return el("td", {}, [el("span", { class: "status-badge tone-lead", text: value })]);
+      }
+      return el("td", { text: value });
+    });
+    cells.push(
+      el("td", { class: "source-cell" }, [
+        el("a", { class: "entry-link", href: `#repo/${item.source.owner}/${item.source.name}/file/${encodeURI(item.source.path)}`, text: shortName(item.source.path) }),
+        el("button", { class: "link-button", type: "button", onclick: () => stageRecord(item.source) }, withIcon("pencil", "Edit")),
+      ]),
+    );
+    body.append(el("tr", {}, cells));
+  }
+}
+
+function shortName(path) {
+  return path.split("/").pop();
+}
+
+function displayValue(value) {
+  if (value === null || value === undefined || value === "") {
+    return "—";
+  }
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
+}
+
+function formatDate(value) {
+  if (!value) {
+    return "—";
+  }
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString();
+}
+
+async function stageRecord(source) {
+  try {
+    const repo = await api(`/repositories/${encodeURIComponent(source.owner)}/${encodeURIComponent(source.name)}`);
+    const file = await api(fileApiPath(repo, "file", source.path));
+    if (!file.editable) {
+      toast("That record is larger than 1 MB and must be edited on GitHub.", "muted");
+      return;
+    }
+    state.repo = repo;
+    restoreChangeset();
+    stageExisting(file);
+    renderRepositoryContext();
+    window.location.hash = `#repo/${repoKey(repo)}/editor`;
+  } catch (error) {
+    toast(error.message, "muted");
+  }
+}
+
+function changeKey(change) {
+  return change.to || change.path;
+}
+
+function changesetStorageKey() {
+  return state.repo ? `${KEYS.changeset}:${repoKey(state.repo)}` : "";
+}
+
+function persistChangeset() {
+  const key = changesetStorageKey();
+  if (!key) {
+    return;
+  }
+  if (!state.changeset.size) {
+    removeStore(key);
+    return;
+  }
+  writeStore(key, { baseSha: state.changesetBaseSha, changes: [...state.changeset.values()] });
+}
+
+function restoreChangeset() {
+  state.changeset = new Map();
+  state.changesetBaseSha = "";
+  state.selectedChange = "";
+  const saved = readStore(changesetStorageKey());
+  for (const change of saved?.changes || []) {
+    if (change && changeKey(change)) {
+      state.changeset.set(changeKey(change), change);
+    }
+  }
+  state.changesetBaseSha = saved?.baseSha || "";
+}
+
+function ensureChangesetBase() {
+  if (state.changesetBaseSha || !state.repo) {
+    return Promise.resolve(state.changesetBaseSha);
+  }
+  return api(`/repositories/${encodeURIComponent(state.repo.owner)}/${encodeURIComponent(state.repo.name)}/commits`)
+    .then((data) => {
+      const head = data.commits?.[0]?.sha;
+      if (!head) {
+        throw new ApiClientError("The branch has no commits to base the changeset on.", 409);
+      }
+      state.changesetBaseSha = head;
+      persistChangeset();
+      return head;
+    })
+    .catch((error) => {
+      if (!state.changeset.size) {
+        throw error;
+      }
+      return "";
+    });
+}
+
+function stageChange(change) {
+  state.changeset.set(changeKey(change), change);
+  state.selectedChange = changeKey(change);
+  void ensureChangesetBase();
+  persistChangeset();
+  renderEditor();
+}
+
+function stageExisting(file) {
+  const existing = state.changeset.get(file.path);
+  if (existing) {
+    state.selectedChange = file.path;
+    renderEditor();
+    toast(`${file.path} is already staged. Your edits continue on the staged version.`, "lead");
+    return;
+  }
+  stageChange({ operation: "update", path: file.path, baseSha: file.sha, content: file.content, original: file.content });
+  toast(`${file.path} staged for commit.`, "success");
+}
+
+function unstageChange(key) {
+  state.changeset.delete(key);
+  if (state.selectedChange === key) {
+    state.selectedChange = "";
+  }
+  if (!state.changeset.size) {
+    state.changesetBaseSha = "";
+  }
+  persistChangeset();
+  renderEditor();
+}
+
+function startRename(key) {
+  const change = state.changeset.get(key);
+  if (!change) {
+    return;
+  }
+  const from = change.from || change.path;
+  const next = window.prompt("New repository path for this file", from);
+  if (!next || next === from) {
+    return;
+  }
+  const sameFolder = parentPath(from) === parentPath(next);
+  state.changeset.delete(key);
+  stageChange({ ...change, operation: sameFolder ? "rename" : "move", from, to: next, path: next });
+  toast(`${from} staged as ${sameFolder ? "rename" : "move"} to ${next}.`, "lead");
+}
+
+function stageDelete(key) {
+  const change = state.changeset.get(key);
+  if (!change) {
+    return;
+  }
+  const path = change.from || change.path;
+  state.changeset.delete(key);
+  stageChange({ operation: "delete", path, baseSha: change.baseSha || "", content: null });
+  toast(`${path} staged for deletion.`, "muted");
+}
+
+function operationLabel(change) {
+  return { create: "new", update: "edited", delete: "deleted", rename: "renamed", move: "moved" }[change.operation] || change.operation;
+}
+
+function renderEditor() {
+  const list = $("changeset-list");
+  const changes = [...state.changeset.values()];
+  const badge = $("nav-change-count");
+
+  $("changeset-count").textContent = changes.length;
+  badge.textContent = changes.length;
+  badge.hidden = changes.length === 0;
+  $("changeset-empty").hidden = changes.length > 0;
+  $("editor-target").textContent = state.repo
+    ? `${repoKey(state.repo)} · ${state.repo.defaultBranch || "default"}${state.repo.permissions?.push === false ? " · read-only" : ""}`
+    : "No repository selected";
+
+  if (!state.selectedChange || !state.changeset.has(state.selectedChange)) {
+    state.selectedChange = changes.length ? changeKey(changes[0]) : "";
+  }
+
+  list.textContent = "";
+  for (const change of changes) {
+    const key = changeKey(change);
+    const isDelete = change.operation === "delete";
+    list.append(
+      el("li", { class: `changeset-item${key === state.selectedChange ? " is-selected" : ""}` }, [
+        el(
+          "button",
+          {
+            class: "changeset-select",
+            type: "button",
+            disabled: isDelete,
+            onclick: () => {
+              state.selectedChange = key;
+              renderEditor();
+            },
+          },
+          [
+            el("span", { class: `changeset-flag flag-${change.operation}`, text: operationLabel(change) }),
+            el("span", { class: "changeset-path", text: change.from && change.to ? `${change.from} → ${change.to}` : change.path }),
+          ],
+        ),
+        el("div", { class: "changeset-actions" }, [
+          isDelete ? null : el("button", { class: "link-button", type: "button", onclick: () => startRename(key) }, el("span", { text: "Rename" })),
+          isDelete ? null : el("button", { class: "link-button", type: "button", onclick: () => stageDelete(key) }, el("span", { text: "Delete" })),
+          el("button", { class: "link-button", type: "button", onclick: () => unstageChange(key) }, withIcon("trash", "Remove")),
+        ]),
+      ]),
+    );
+  }
+
+  const current = state.changeset.get(state.selectedChange);
+  const textarea = $("editor-content");
+  $("editor-path").textContent = current ? current.path : "Select a staged file";
+  textarea.value = current && current.operation !== "delete" ? current.content : "";
+  textarea.disabled = !current || current.operation === "delete";
+  $("new-file-form").hidden = !state.pendingNewFile;
+  $("editor-commit").disabled = !changes.length || !state.repo?.permissions?.push;
+}
+
+function buildPayload(message) {
+  return {
+    branch: state.repo.defaultBranch || "main",
+    expectedHeadSha: state.changesetBaseSha,
+    message,
+    changes: [...state.changeset.values()].map((change) => {
+      if (change.operation === "rename" || change.operation === "move") {
+        return { operation: change.operation, from: change.from, to: change.to, content: change.content };
+      }
+      if (change.operation === "delete") {
+        return { operation: "delete", path: change.path };
+      }
+      return { operation: change.operation, path: change.path, content: change.content };
+    }),
+  };
+}
+
+async function commitChangeset() {
+  const message = $("editor-message").value.trim();
+  if (!state.changeset.size) {
+    toast("Nothing is staged to commit.", "muted");
+    return;
+  }
+  if (!message) {
+    setError("editor-error", new ApiClientError("Write a commit message before committing."));
+    return;
+  }
+  if (!state.changesetBaseSha) {
+    await ensureChangesetBase();
+  }
+  if (!state.changesetBaseSha) {
+    setError("editor-error", new ApiClientError("The branch head could not be read. Refresh the repository and try again."));
+    return;
+  }
+
+  setError("editor-error", null);
+  $("editor-conflict").hidden = true;
+  setStatus("editor-status", "Committing…");
+
+  try {
+    const result = await api(`/repositories/${encodeURIComponent(state.repo.owner)}/${encodeURIComponent(state.repo.name)}/changesets`, {
+      method: "POST",
+      body: buildPayload(message),
+    });
+    state.changeset = new Map();
+    state.changesetBaseSha = "";
+    state.selectedChange = "";
+    persistChangeset();
+    $("editor-message").value = "";
+    setStatus("editor-status", `Committed ${result.commit.sha.slice(0, 7)}.`);
+    toast("Commit created on the default branch.", "success");
+    if (result.commit.htmlUrl) {
+      window.open(result.commit.htmlUrl, "_blank", "noopener");
+    }
+    renderEditor();
+  } catch (error) {
+    setStatus("editor-status", "");
+    if (error.code === "NON_FAST_FORWARD" || error.status === 409) {
+      $("conflict-github-link").href = githubUrl(state.repo, `/commits/${encodeURIComponent(state.repo.defaultBranch || "")}`);
+      $("editor-conflict").hidden = false;
+      toast("The branch moved while you were editing. Staged changes are kept.", "muted");
+      return;
+    }
+    if (!requireSignIn(error)) {
+      setError("editor-error", error);
+    }
+  }
+}
+
+async function rebaseAfterConflict() {
+  try {
+    const data = await api(`/repositories/${encodeURIComponent(state.repo.owner)}/${encodeURIComponent(state.repo.name)}/commits`);
+    state.changesetBaseSha = data.commits?.[0]?.sha || "";
+    persistChangeset();
+    $("editor-conflict").hidden = true;
+    toast("Based the changeset on the newest commit. Commit again when ready.", "lead");
+  } catch (error) {
+    setError("editor-error", error);
+  }
+}
+
+function wireEvents() {
+  const shell = document.querySelector(".app-shell");
+  const toggle = $("sidebar-toggle");
+  if (readStore(KEYS.sidebar) === "collapsed") {
+    shell.classList.add("sidebar-collapsed");
+    toggle.setAttribute("aria-expanded", "false");
+  }
+  toggle.addEventListener("click", () => {
+    const collapsed = shell.classList.toggle("sidebar-collapsed");
+    toggle.setAttribute("aria-expanded", String(!collapsed));
+    toggle.setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
+    writeStore(KEYS.sidebar, collapsed ? "collapsed" : "expanded");
+  });
+
+  const dialog = $("mobile-nav-dialog");
+  $("mobile-menu-button").addEventListener("click", () => dialog.showModal());
+  $("mobile-nav-close").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) {
+      dialog.close();
     }
   });
-  els.search_results.addEventListener("keydown", (event) => {
-    if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+  for (const link of dialog.querySelectorAll("a[href^='#']")) {
+    link.addEventListener("click", () => dialog.close());
+  }
+
+  $("landing-sign-in").addEventListener("click", () => {
+    window.location.href = `${API_BASE}/auth/login`;
+  });
+
+  for (const tab of document.querySelectorAll(".view-tabs .tab")) {
+    tab.addEventListener("click", () => {
+      for (const other of document.querySelectorAll(".view-tabs .tab")) {
+        other.setAttribute("aria-selected", String(other === tab));
+      }
+      state.scope = tab.dataset.scope;
+      renderProjects();
+    });
+  }
+
+  $("projects-filter").addEventListener("input", (event) => {
+    state.filter = event.target.value;
+    paintProjectCards();
+  });
+  $("projects-refresh").addEventListener("click", renderProjects);
+  $("dashboard-refresh").addEventListener("click", renderDashboard);
+
+  $("copy-path-button").addEventListener("click", async () => {
+    const path = state.treePath || "";
+    try {
+      await navigator.clipboard.writeText(path);
+      toast("Path copied to the clipboard.", "success");
+    } catch {
+      toast("The clipboard is not available in this browser.", "muted");
+    }
+  });
+
+  $("stage-new-file").addEventListener("click", () => {
+    state.pendingNewFile = true;
+    window.location.hash = `#repo/${repoKey(state.repo)}/editor`;
+  });
+  $("new-file-cancel").addEventListener("click", () => {
+    state.pendingNewFile = false;
+    $("new-file-form").hidden = true;
+    $("new-file-path").value = "";
+  });
+  $("new-file-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    const buttons = [...els.search_results.querySelectorAll("button")];
-    const index = buttons.indexOf(document.activeElement);
-    const next = event.key === "ArrowDown" ? index + 1 : index - 1;
-    if (buttons[next]) buttons[next].focus();
+    const path = $("new-file-path").value.trim();
+    if (!path) {
+      return;
+    }
+    if (state.changeset.has(path)) {
+      toast(`${path} is already staged.`, "muted");
+      return;
+    }
+    state.pendingNewFile = false;
+    $("new-file-path").value = "";
+    stageChange({ operation: "create", path, baseSha: "", content: "{\n  \n}\n", original: "" });
+    toast(`${path} staged as a new file.`, "success");
   });
 
-  els.repo_branch_select.addEventListener("change", () => switchBranch(els.repo_branch_select.value));
-  els.copy_clone_button.addEventListener("click", () => copyText(els.clone_url.textContent, "Clone URL copied."));
-  els.copy_commit_button.addEventListener("click", () => {
-    const sha = state.commits[0]?.sha;
-    if (sha) copyText(sha, "Commit SHA copied.");
-  });
-  els.copy_path_button.addEventListener("click", () => {
-    copyText(state.path || `${CONFIG.owner}/${CONFIG.repo}`, "Repository path copied.");
-  });
-  els.copy_file_button.addEventListener("click", () => {
-    if (state.fileContent) copyText(state.fileContent, "File contents copied.");
+  $("stage-this-file").addEventListener("click", () => {
+    if (!state.file?.editable) {
+      return;
+    }
+    stageExisting(state.file);
+    window.location.hash = `#repo/${repoKey(state.repo)}/editor`;
   });
 
-  els.commits_list.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-copy-sha]");
-    if (button) copyText(button.dataset.copySha, "Commit SHA copied.");
+  $("editor-content").addEventListener("input", (event) => {
+    const change = state.changeset.get(state.selectedChange);
+    if (!change || change.operation === "delete") {
+      return;
+    }
+    change.content = event.target.value;
+    persistChangeset();
   });
 
-  els.branches_list.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-switch-branch]");
-    if (button) switchBranch(button.dataset.switchBranch);
+  $("editor-commit").addEventListener("click", commitChangeset);
+  $("editor-discard").addEventListener("click", () => {
+    if (state.changeset.size && !window.confirm("Discard every staged change in this repository?")) {
+      return;
+    }
+    state.changeset = new Map();
+    state.changesetBaseSha = "";
+    state.selectedChange = "";
+    state.pendingNewFile = false;
+    persistChangeset();
+    renderEditor();
+    toast("Staged changes discarded.", "muted");
   });
+  $("conflict-reload").addEventListener("click", rebaseAfterConflict);
+}
 
-  els.mobile_menu_button.addEventListener("click", () => {
-    els.mobile_nav_dialog.showModal();
-    els.mobile_menu_button.setAttribute("aria-expanded", "true");
-  });
-  els.mobile_nav_close.addEventListener("click", () => els.mobile_nav_dialog.close());
-  els.mobile_nav_dialog.addEventListener("close", () => {
-    els.mobile_menu_button.setAttribute("aria-expanded", "false");
-  });
+async function render() {
+  const route = parseRoute();
 
-  els.sidebar_toggle.addEventListener("click", () => {
-    const collapsed = els.appShell.classList.toggle("sidebar-collapsed");
-    els.sidebar_toggle.setAttribute("aria-expanded", String(!collapsed));
-    els.sidebar_toggle.setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
-    window.localStorage.setItem("saif-git-sidebar", collapsed ? "collapsed" : "expanded");
-  });
-
-  els.branch_form.addEventListener("submit", createBranch);
-  els.load_file_button.addEventListener("click", loadEditableFile);
-  els.commit_form.addEventListener("submit", commitFile);
-  els.pr_form.addEventListener("submit", createPullRequest);
-  els.refresh_prs.addEventListener("click", loadPullRequests);
-  els.sign_out_button.addEventListener("click", signOut);
-
-  els.pr_list.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-merge-pull]");
-    if (button) openMergeDialog(button.dataset.mergePull);
-  });
-
-  els.merge_dialog.addEventListener("close", () => {
-    if (els.merge_dialog.returnValue === "merge" && state.pendingMerge) {
-      const pull = state.pendingMerge;
-      performMerge(pull);
+  if (!REPO_VIEWS.has(route.view)) {
+    const view = VIEWS.includes(route.view) ? route.view : "landing";
+    showView(view);
+    if (view === "landing") {
+      renderLanding();
+    } else if (view === "projects") {
+      await renderProjects();
     } else {
-      state.pendingMerge = null;
+      await renderDashboard();
     }
-    els.merge_dialog.returnValue = "";
-  });
-
-  document.querySelector("[data-close-merge]")?.addEventListener("click", () => els.merge_dialog.close());
-
-  document.addEventListener("keydown", handleGlobalKeydown);
-  window.addEventListener("hashchange", applyRoute);
-
-  const desktop = window.matchMedia("(min-width: 60rem)");
-  desktop.addEventListener("change", (event) => {
-    if (event.matches && els.mobile_nav_dialog.open) els.mobile_nav_dialog.close();
-  });
-}
-
-function restoreSidebarState() {
-  if (window.localStorage.getItem("saif-git-sidebar") === "collapsed") {
-    els.appShell.classList.add("sidebar-collapsed");
-    els.sidebar_toggle.setAttribute("aria-expanded", "false");
-    els.sidebar_toggle.setAttribute("aria-label", "Expand sidebar");
+    return;
   }
-}
 
-function handleAuthQuery() {
-  const url = new URL(window.location.href);
-  const auth = url.searchParams.get("auth");
-  if (!auth) return;
-  if (auth === "success") {
-    toast("Signed in. Write controls are now available.");
-  } else if (auth === "error") {
-    toast("GitHub sign-in did not complete.", { error: true });
+  if (route.repo && (!state.repo || repoKey(state.repo) !== route.repo)) {
+    const [owner, name] = route.repo.split("/");
+    state.repo = { owner, name, defaultBranch: "main", githubUrl: `https://github.com/${owner}/${name}`, permissions: {} };
+    state.treePath = "";
+    rememberRecent(route.repo);
+    restoreChangeset();
+    renderRepositoryContext();
+    renderEditor();
+    await loadRepositoryContext();
   }
-  url.searchParams.delete("auth");
-  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+
+  if (!state.repo) {
+    window.location.hash = "#projects";
+    return;
+  }
+
+  if (route.view === "code" || route.view === "tree") {
+    showView("code");
+    state.treePath = route.path;
+    await renderTree(route.path);
+    return;
+  }
+
+  if (route.view === "file") {
+    showView("file");
+    await renderFile(route.path);
+    return;
+  }
+
+  if (route.view === "commits") {
+    showView("commits");
+    await renderCommits();
+    return;
+  }
+
+  showView("editor");
+  renderEditor();
+  state.pendingNewFile = false;
 }
 
-async function bootstrap() {
-  cacheElements();
-  bindEvents();
-  restoreSidebarState();
-  handleAuthQuery();
+async function boot() {
+  wireEvents();
+
+  try {
+    state.session = await api("/session");
+  } catch (error) {
+    state.session = { authenticated: false, oauthConfigured: false };
+    setStatus("landing-status", error.message);
+  }
+
+  renderSessionArea();
+  renderRepositoryContext();
 
   if (!window.location.hash) {
-    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#code`);
+    window.location.hash = state.session.authenticated ? "#dashboard" : "#landing";
   }
 
-  showView("code");
-  await loadSession();
-  try {
-    await loadRepository();
-  } catch {
-    // The repository error is rendered by loadRepository.
-  }
-  applyRoute();
+  await render();
 }
 
-bootstrap();
+window.addEventListener("hashchange", () => {
+  render().catch((error) => setError("repo-error", error));
+});
+
+boot().catch((error) => toast(error.message, "muted"));

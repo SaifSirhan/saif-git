@@ -7,10 +7,26 @@ import {
   isAllowedLogin,
   isSessionValid,
   parseCookies,
+  parseList,
   serializeCookie,
   validateBranchName,
   validateFilePath,
+  validateSlug,
 } from "../worker/lib/core.js";
+
+test("validateSlug accepts GitHub owner and repository names", () => {
+  assert.equal(validateSlug("SaifSirhan"), true);
+  assert.equal(validateSlug("company-records"), true);
+  assert.equal(validateSlug("saif.git"), true);
+  for (const value of ["", "..", "/", "a/b", "bad name", "ünïcode", "x".repeat(101)]) {
+    assert.equal(validateSlug(value), false, JSON.stringify(value));
+  }
+});
+
+test("parseList splits and trims environment lists", () => {
+  assert.deepEqual(parseList(" SaifSirhan/a, SaifSirhan/b ,, "), ["SaifSirhan/a", "SaifSirhan/b"]);
+  assert.deepEqual(parseList(undefined), []);
+});
 
 test("isAllowedLogin matches configured GitHub logins case-insensitively", () => {
   assert.equal(isAllowedLogin("SaifSirhan", "saifsirhan, partner"), true);
