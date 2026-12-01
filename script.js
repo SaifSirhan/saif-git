@@ -7,6 +7,7 @@ const RECENT_LIMIT = 6;
 const KEYS = {
   recent: "saif-git-recent",
   changeset: "saif-git-changeset",
+  branch: "saif-git-branch",
   sidebar: "saif-git-sidebar",
 };
 
@@ -16,6 +17,8 @@ const state = {
   repositories: [],
   filter: "",
   repo: null,
+  branch: "",
+  branches: [],
   treePath: "",
   file: null,
   changeset: new Map(),
@@ -154,8 +157,16 @@ function githubUrl(repo, suffix = "") {
   return `${repo.githubUrl || `https://github.com/${repoKey(repo)}`}${suffix}`;
 }
 
-function fileApiPath(repo, kind, path) {
-  return `/repositories/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/${kind}/default${path ? `/${encodeURI(path)}` : ""}`;
+function currentBranch() {
+  return state.branch || state.repo?.defaultBranch || "main";
+}
+
+function commitsApiPath(repo) {
+  return `/repositories/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/commits?branch=${encodeURIComponent(currentBranch())}`;
+}
+
+function fileApiPath(repo, kind, path, branch = currentBranch()) {
+  return `/repositories/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/${kind}/${encodeURIComponent(branch)}${path ? `/${encodeURI(path)}` : ""}`;
 }
 
 const VIEWS = ["landing", "projects", "dashboard", "code", "file", "commits", "editor"];
@@ -333,10 +344,108 @@ async function loadRepositoryContext() {
     renderRepositoryContext();
     renderEditor();
     $("stage-new-file").hidden = !state.repo.permissions?.push;
+    paintBranchControls();
+    await loadBranches();
   } catch (error) {
     if (!requireSignIn(error)) {
       setError("repo-error", error);
     }
+  }
+}
+
+function branchStorageKey(repo) {
+  return repo ? `${KEYS.branch}:${repoKey(repo)}` : "";
+}
+
+function paintBranchControls() {
+  const canWrite = Boolean(state.repo?.permissions?.push);
+  $("new-branch").hidden = !canWrite;
+  if (!canWrite) {
+    $("new-branch-form").hidden = true;
+  }
+}
+
+function paintBranchSelect() {
+  const select = $("repo-branch");
+  if (!select) {
+    return;
+  }
+  const names = state.branches.map((branch) => branch.name);
+  const active = currentBranch();
+  if (!names.includes(active)) {
+    names.unshift(active);
+  }
+  select.textContent = "";
+  for (const name of names) {
+    select.append(el("option", { value: name, text: name }));
+  }
+  select.value = active;
+  const source = $("new-branch-source");
+  if (source) {
+    source.textContent = active;
+  }
+}
+
+async function loadBranches() {
+  const repo = state.repo;
+  if (!repo) {
+    return;
+  }
+  let resolved = repo.defaultBranch || "main";
+  try {
+    const data = await api(`/repositories/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/branches`);
+    state.branches = data.branches || [];
+    const wanted = state.branch || readStore(branchStorageKey(repo));
+    resolved = state.branches.some((branch) => branch.name === wanted)
+      ? wanted
+      : data.defaultBranch || repo.defaultBranch || "main";
+  } catch (error) {
+    if (requireSignIn(error)) {
+      return;
+    }
+    state.branches = [];
+  }
+  if (resolved !== state.branch) {
+    state.branch = resolved;
+    state.changesetBaseSha = "";
+    restoreChangeset();
+    renderEditor();
+  }
+  paintBranchSelect();
+}
+
+function setBranch(name) {
+  if (!state.repo || !name || name === state.branch) {
+    return;
+  }
+  state.branch = name;
+  writeStore(branchStorageKey(state.repo), name);
+  state.changesetBaseSha = "";
+  restoreChangeset();
+  paintBranchSelect();
+  renderEditor();
+  void render();
+}
+
+async function createBranch(name, from) {
+  const repo = state.repo;
+  setStatus("repo-status", `Creating branch ${name}…`);
+  setError("repo-error", null);
+  try {
+    await api(`/repositories/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/branches`, {
+      method: "POST",
+      body: { name, from },
+    });
+    await loadBranches();
+    setBranch(name);
+    toast(`Created ${name} from ${from}.`, "success");
+    return true;
+  } catch (error) {
+    if (!requireSignIn(error)) {
+      setError("repo-error", error);
+    }
+    setStatus("repo-status", "");
+    return false;
   }
 }
 
@@ -436,9 +545,8 @@ async function renderTree(path) {
     const data = await api(fileApiPath(repo, "tree", path));
     $("repo-title").textContent = repo.name;
     $("repo-visibility").textContent = repo.private ? "Private repository" : "Public repository";
-    $("repo-branch").textContent = data.branch;
     $("repo-github-link").href = githubUrl(repo);
-    setStatus("repo-status", `${data.entries.length} entries in /${data.path}`);
+    setStatus("repo-status", `${data.entries.length} entries on ${data.branch} in /${data.path}`);
 
     if (path) {
       body.append(el("tr", {}, [el("td", { colspan: "3" }, [el("a", { class: "entry-link", href: `#repo/${repoKey(repo)}/tree/${encodeURI(parentPath(path))}`, text: ".." })])]));
@@ -512,12 +620,12 @@ async function renderCommits() {
   const repo = state.repo;
   const list = $("commits-list");
   list.textContent = "";
-  $("commits-github-link").href = githubUrl(repo, `/commits/${encodeURIComponent(repo.defaultBranch || "")}`);
+  $("commits-github-link").href = githubUrl(repo, `/commits/${encodeURIComponent(currentBranch())}`);
   setStatus("commits-status", "Loading commits…");
   setError("commits-error", null);
 
   try {
-    const data = await api(`/repositories/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/commits`);
+    const data = await api(commitsApiPath(repo));
     setStatus("commits-status", `${data.commits.length} recent commits on ${data.branch}.`);
     for (const commit of data.commits) {
       list.append(
@@ -557,7 +665,7 @@ async function renderDashboard() {
     $("source-count").textContent = sources.length;
     $("company-section-count").textContent = companies.length;
     $("task-section-count").textContent = tasks.length;
-    setStatus("dashboard-status", sources.length ? `Collected from ${sources.map((source) => `${source.owner}/${source.name}`).join(", ")}.` : "No dashboard sources are configured on this Worker.");
+    setStatus("dashboard-status", sources.length ? `Collected from ${sources.map((source) => `${source.owner}/${source.name}@${source.branch || "the default branch"}`).join(", ")}. Branch edits appear here only after they are merged.` : "No dashboard sources are configured on this Worker.");
 
     if (data.failures?.length) {
       const notice = $("dashboard-notice");
@@ -566,8 +674,9 @@ async function renderDashboard() {
       notice.hidden = false;
     }
 
-    paintRecords("companies-body", companies, [["Name", "name"], ["Industry", "industry"], ["Status", "status"], ["Contact", "contact_email"]]);
-    paintRecords("tasks-body", tasks, [["Title", "title"], ["Description", "description"], ["Status", "status"], ["Assignee", "assignee"], ["Due", "due_date"]]);
+    const branchByRepo = new Map(sources.map((source) => [`${source.owner}/${source.name}`, source.branch || ""]));
+    paintRecords("companies-body", companies, [["Name", "name"], ["Industry", "industry"], ["Status", "status"], ["Contact", "contact_email"]], branchByRepo);
+    paintRecords("tasks-body", tasks, [["Title", "title"], ["Description", "description"], ["Status", "status"], ["Assignee", "assignee"], ["Due", "due_date"]], branchByRepo);
   } catch (error) {
     for (const id of ["company-count", "task-count", "source-count"]) {
       $(id).textContent = "—";
@@ -579,7 +688,7 @@ async function renderDashboard() {
   }
 }
 
-function paintRecords(bodyId, records, columns) {
+function paintRecords(bodyId, records, columns, branchByRepo) {
   const body = $(bodyId);
   body.textContent = "";
   if (!records.length) {
@@ -595,9 +704,11 @@ function paintRecords(bodyId, records, columns) {
       }
       return el("td", { text: value });
     });
+    const branch = branchByRepo?.get(`${item.source.owner}/${item.source.name}`);
     cells.push(
       el("td", { class: "source-cell" }, [
         el("a", { class: "entry-link", href: `#repo/${item.source.owner}/${item.source.name}/file/${encodeURI(item.source.path)}`, text: shortName(item.source.path) }),
+        el("span", { class: "source-branch", text: branch || "default branch" }),
         el("button", { class: "link-button", type: "button", onclick: () => stageRecord(item.source) }, withIcon("pencil", "Edit")),
       ]),
     );
@@ -627,15 +738,18 @@ function formatDate(value) {
 async function stageRecord(source) {
   try {
     const repo = await api(`/repositories/${encodeURIComponent(source.owner)}/${encodeURIComponent(source.name)}`);
-    const file = await api(fileApiPath(repo, "file", source.path));
+    const file = await api(fileApiPath(repo, "file", source.path, repo.defaultBranch || "main"));
     if (!file.editable) {
       toast("That record is larger than 1 MB and must be edited on GitHub.", "muted");
       return;
     }
     state.repo = repo;
+    state.branch = repo.defaultBranch || "main";
+    state.branches = [];
     restoreChangeset();
     stageExisting(file);
     renderRepositoryContext();
+    void loadBranches();
     window.location.hash = `#repo/${repoKey(repo)}/editor`;
   } catch (error) {
     toast(error.message, "muted");
@@ -647,7 +761,7 @@ function changeKey(change) {
 }
 
 function changesetStorageKey() {
-  return state.repo ? `${KEYS.changeset}:${repoKey(state.repo)}` : "";
+  return state.repo ? `${KEYS.changeset}:${repoKey(state.repo)}:${currentBranch()}` : "";
 }
 
 function persistChangeset() {
@@ -679,7 +793,7 @@ function ensureChangesetBase() {
   if (state.changesetBaseSha || !state.repo) {
     return Promise.resolve(state.changesetBaseSha);
   }
-  return api(`/repositories/${encodeURIComponent(state.repo.owner)}/${encodeURIComponent(state.repo.name)}/commits`)
+  return api(commitsApiPath(state.repo))
     .then((data) => {
       const head = data.commits?.[0]?.sha;
       if (!head) {
@@ -770,7 +884,7 @@ function renderEditor() {
   badge.hidden = changes.length === 0;
   $("changeset-empty").hidden = changes.length > 0;
   $("editor-target").textContent = state.repo
-    ? `${repoKey(state.repo)} · ${state.repo.defaultBranch || "default"}${state.repo.permissions?.push === false ? " · read-only" : ""}`
+    ? `${repoKey(state.repo)} · ${currentBranch()}${state.repo.permissions?.push === false ? " · read-only" : ""}`
     : "No repository selected";
 
   if (!state.selectedChange || !state.changeset.has(state.selectedChange)) {
@@ -819,7 +933,7 @@ function renderEditor() {
 
 function buildPayload(message) {
   return {
-    branch: state.repo.defaultBranch || "main",
+    branch: currentBranch(),
     expectedHeadSha: state.changesetBaseSha,
     message,
     changes: [...state.changeset.values()].map((change) => {
@@ -866,8 +980,8 @@ async function commitChangeset() {
     state.selectedChange = "";
     persistChangeset();
     $("editor-message").value = "";
-    setStatus("editor-status", `Committed ${result.commit.sha.slice(0, 7)}.`);
-    toast("Commit created on the default branch.", "success");
+    setStatus("editor-status", `Committed ${result.commit.sha.slice(0, 7)} on ${currentBranch()}.`);
+    toast(`Commit created on ${currentBranch()}.`, "success");
     if (result.commit.htmlUrl) {
       window.open(result.commit.htmlUrl, "_blank", "noopener");
     }
@@ -875,7 +989,7 @@ async function commitChangeset() {
   } catch (error) {
     setStatus("editor-status", "");
     if (error.code === "NON_FAST_FORWARD" || error.status === 409) {
-      $("conflict-github-link").href = githubUrl(state.repo, `/commits/${encodeURIComponent(state.repo.defaultBranch || "")}`);
+      $("conflict-github-link").href = githubUrl(state.repo, `/commits/${encodeURIComponent(currentBranch())}`);
       $("editor-conflict").hidden = false;
       toast("The branch moved while you were editing. Staged changes are kept.", "muted");
       return;
@@ -888,11 +1002,11 @@ async function commitChangeset() {
 
 async function rebaseAfterConflict() {
   try {
-    const data = await api(`/repositories/${encodeURIComponent(state.repo.owner)}/${encodeURIComponent(state.repo.name)}/commits`);
+    const data = await api(commitsApiPath(state.repo));
     state.changesetBaseSha = data.commits?.[0]?.sha || "";
     persistChangeset();
     $("editor-conflict").hidden = true;
-    toast("Based the changeset on the newest commit. Commit again when ready.", "lead");
+    toast(`Based the changeset on the newest ${data.branch} commit. Commit again when ready.`, "lead");
   } catch (error) {
     setError("editor-error", error);
   }
@@ -977,7 +1091,37 @@ function wireEvents() {
     state.pendingNewFile = false;
     $("new-file-path").value = "";
     stageChange({ operation: "create", path, baseSha: "", content: "{\n  \n}\n", original: "" });
-    toast(`${path} staged as a new file.`, "success");
+    toast(`${path} staged as a new file on ${currentBranch()}.`, "success");
+  });
+
+  $("repo-branch").addEventListener("change", (event) => setBranch(event.target.value));
+  $("new-branch").addEventListener("click", () => {
+    const form = $("new-branch-form");
+    form.hidden = !form.hidden;
+    if (!form.hidden) {
+      $("new-branch-source").textContent = currentBranch();
+      $("new-branch-name").focus();
+    }
+  });
+  $("new-branch-cancel").addEventListener("click", () => {
+    $("new-branch-form").hidden = true;
+    $("new-branch-name").value = "";
+  });
+  $("new-branch-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const name = $("new-branch-name").value.trim();
+    const from = currentBranch();
+    if (!name) {
+      return;
+    }
+    if (state.branches.some((branch) => branch.name === name)) {
+      toast(`A branch named ${name} already exists.`, "muted");
+      return;
+    }
+    if (await createBranch(name, from)) {
+      $("new-branch-form").hidden = true;
+      $("new-branch-name").value = "";
+    }
   });
 
   $("stage-this-file").addEventListener("click", () => {
@@ -1032,6 +1176,8 @@ async function render() {
   if (route.repo && (!state.repo || repoKey(state.repo) !== route.repo)) {
     const [owner, name] = route.repo.split("/");
     state.repo = { owner, name, defaultBranch: "main", githubUrl: `https://github.com/${owner}/${name}`, permissions: {} };
+    state.branch = readStore(branchStorageKey(state.repo)) || "";
+    state.branches = [];
     state.treePath = "";
     rememberRecent(route.repo);
     restoreChangeset();

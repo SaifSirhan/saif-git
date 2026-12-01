@@ -153,7 +153,7 @@
           <div>
             <p class="eyebrow">Aggregated records</p>
             <h1 id="dashboard-title">Dashboard</h1>
-            <p class="view-description">Companies and tasks collected from the repositories this deployment is configured to read.</p>
+            <p class="view-description">Companies and tasks collected from the default branch of the repositories this deployment is configured to read. Edits on another branch appear here once they are merged.</p>
           </div>
           <button id="dashboard-refresh" class="btn" type="button">
             <svg aria-hidden="true"><use href="#icon-refresh"></use></svg>Refresh
@@ -209,20 +209,37 @@
               <h1 id="repo-title">Repository</h1>
               <p class="repo-subtitle">
                 <span id="repo-visibility">—</span>
-                <span aria-hidden="true">·</span>
-                <span id="repo-branch">default branch</span>
               </p>
             </div>
           </div>
           <div class="repo-actions">
+            <label class="branch-control">
+              <svg aria-hidden="true"><use href="#icon-branch"></use></svg>
+              <span class="visually-hidden">Selected branch</span>
+              <select id="repo-branch" name="branch">
+                <option value="main">main</option>
+              </select>
+            </label>
             <a id="repo-github-link" class="btn" href="#projects" target="_blank" rel="noreferrer">
               <svg aria-hidden="true"><use href="#icon-external"></use></svg>Open on GitHub
             </a>
+            <button id="new-branch" class="btn" type="button" hidden>
+              <svg aria-hidden="true"><use href="#icon-plus"></use></svg>New branch
+            </button>
             <button id="stage-new-file" class="btn btn-primary" type="button">
               <svg aria-hidden="true"><use href="#icon-plus"></use></svg>New file
             </button>
           </div>
         </div>
+
+        <form id="new-branch-form" class="branch-form" hidden>
+          <label>New branch name<input id="new-branch-name" name="branchName" required placeholder="feature-x" autocomplete="off" spellcheck="false"></label>
+          <p class="form-hint">Created from <code id="new-branch-source">main</code>. Merging back is done on GitHub.</p>
+          <div class="form-actions">
+            <button class="btn btn-primary" type="submit">Create branch</button>
+            <button id="new-branch-cancel" class="btn" type="button">Cancel</button>
+          </div>
+        </form>
 
         <p id="repo-status" class="status-line" role="status" aria-live="polite"></p>
         <p id="repo-error" class="alert" role="alert" hidden></p>
@@ -293,7 +310,7 @@
           <div>
             <p class="eyebrow">Staged changes</p>
             <h1 id="editor-title">Changes</h1>
-            <p class="view-description">Everything here is committed as one commit to the repository default branch.</p>
+            <p class="view-description">Everything here is committed as one commit to the branch you selected in the repository. Merging into the default branch happens on GitHub.</p>
           </div>
           <span id="editor-target" class="access-badge">No repository selected</span>
         </header>

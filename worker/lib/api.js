@@ -3,7 +3,9 @@ import { handleChangeset } from "./changesets.js";
 import { ApiError, jsonResponse, validateSlug } from "./core.js";
 import { handleDashboard } from "./dashboard.js";
 import {
+  handleBranches,
   handleCommits,
+  handleCreateBranch,
   handleFile,
   handleProjects,
   handleRepository,
@@ -52,7 +54,7 @@ const RETIRED_ROUTES = /^(branches|pulls)(\/|$)/u;
 
 async function route(request, env, path, method) {
   if (RETIRED_ROUTES.test(path)) {
-    throw new ApiError("Branch and pull request actions now happen on GitHub.", 410);
+    throw new ApiError("Pull requests are handled on GitHub, and branch listing is per repository under /api/repositories/{owner}/{name}/branches.", 410);
   }
   if (path === "health" || path === "") {
     return jsonResponse({ ok: true, service: "saif-git-api", oauthConfigured: oauthConfigured(env) });
@@ -93,6 +95,12 @@ async function route(request, env, path, method) {
   }
   if (action === "commits" && method === "GET") {
     return handleCommits(request, env, owner, name);
+  }
+  if (action === "branches" && method === "GET") {
+    return handleBranches(request, env, owner, name);
+  }
+  if (action === "branches" && method === "POST") {
+    return handleCreateBranch(request, env, owner, name);
   }
   if (action === "changesets" && method === "POST") {
     return handleChangeset(request, env, owner, name);

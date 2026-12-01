@@ -1,4 +1,4 @@
-import { ApiError, jsonResponse, validateBranchName, validateFilePath } from "./core.js";
+import { ApiError, jsonResponse, readJsonBody, validateBranchName, validateFilePath } from "./core.js";
 import {
   byteLength,
   commitSummary,
@@ -8,9 +8,10 @@ import {
   githubGraphql,
   repoSummary,
 } from "./github.js";
-import { repositoryAccess, requireSession } from "./policy.js";
+import { repositoryAccess, requireSession, requireWriter } from "./policy.js";
 
 export const MAX_INLINE_BYTES = 1_000_000;
+const MAX_BRANCH_BODY = 8_192;
 const PAGE_SIZE = 100;
 const CONTRIBUTED_QUERY = `
   query($query: String!, $first: Int!) {
@@ -223,4 +224,57 @@ export async function handleCommits(request, env, owner, name) {
   const branch = resolveBranch(url.searchParams.get("branch"), repo);
   const commits = await githubFetch(env, `/repos/${owner}/${name}/commits?sha=${encodeURIComponent(branch)}&per_page=30`, { token: session.token });
   return jsonResponse({ branch, commits: (commits || []).map(commitSummary) });
+}
+
+export async function handleBranches(request, env, owner, name) {
+  const session = await requireSession(request, env);
+  const repo = await repositoryAccess(env, session, owner, name, "pull");
+  const branches = await githubFetch(env, `/repos/${owner}/${name}/branches?per_page=${PAGE_SIZE}`, { token: session.token });
+  const list = (branches || []).map((branch) => ({
+    name: branch.name,
+    sha: branch.commit?.sha || "",
+    isDefault: branch.name === repo.defaultBranch,
+  }));
+  list.sort((left, right) => (left.isDefault === right.isDefault ? left.name.localeCompare(right.name) : left.isDefault ? -1 : 1));
+  return jsonResponse({ defaultBranch: repo.defaultBranch, branches: list });
+}
+
+export async function handleCreateBranch(request, env, owner, name) {
+  const session = await requireWriter(request, env);
+  await repositoryAccess(env, session, owner, name, "push");
+
+  const body = await readJsonBody(request, MAX_BRANCH_BODY);
+  const branch = String(body.name || "").trim();
+  const source = String(body.from || "").trim();
+  if (!validateBranchName(branch)) {
+    throw new ApiError("The new branch name is not valid.", 400);
+  }
+  if (!validateBranchName(source)) {
+    throw new ApiError("Select a valid source branch.", 400);
+  }
+
+  const sourceRef = await githubFetch(env, `/repos/${owner}/${name}/git/ref/heads/${encodeURIComponent(source)}`, { token: session.token }).catch((error) => {
+    if (error instanceof ApiError && (error.status === 404 || error.status === 422)) {
+      throw new ApiError(`The source branch "${source}" does not exist.`, 404);
+    }
+    throw error;
+  });
+  const sha = sourceRef?.object?.sha;
+  if (!sha) {
+    throw new ApiError("GitHub did not return the source branch commit.", 502);
+  }
+
+  try {
+    const created = await githubFetch(env, `/repos/${owner}/${name}/git/refs`, {
+      token: session.token,
+      method: "POST",
+      body: { ref: `refs/heads/${branch}`, sha },
+    });
+    return jsonResponse({ ok: true, branch: { name: created?.ref?.replace("refs/heads/", "") || branch, sha: created?.object?.sha || sha } }, 201);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 422 && /already exists/iu.test(error.message)) {
+      throw new ApiError(`A branch named "${branch}" already exists.`, 409);
+    }
+    throw error;
+  }
 }

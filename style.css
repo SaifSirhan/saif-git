@@ -589,6 +589,34 @@ h1 {
   font-weight: 650;
 }
 
+.branch-control svg {
+  inline-size: 0.95rem;
+  block-size: 0.95rem;
+  flex: none;
+  color: var(--muted);
+}
+
+.branch-form {
+  margin-block-start: 0.75rem;
+  padding: 0.85rem;
+  display: grid;
+  gap: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background: var(--canvas-soft);
+}
+
+.form-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.form-hint code {
+  color: var(--ink);
+  font-size: 0.74rem;
+}
+
 .btn {
   min-block-size: 2.35rem;
   padding: 0.45rem 0.8rem;
@@ -2230,6 +2258,12 @@ summary:focus-visible {
   gap: 0.15rem;
   justify-items: start;
   font-size: 0.76rem;
+}
+
+.source-branch {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
 }
 
 .editor-layout {

@@ -751,3 +751,221 @@ test("OAuth callback rejects a GitHub account outside the allowlist", async () =
     stub.restore();
   }
 });
+
+test("branch reads require a signed-in session", async () => {
+  const response = await handleApi(request("/api/repositories/SaifSirhan/saif-git/branches"), env);
+  assert.equal(response.status, 401);
+});
+
+test("branches list the default branch first with its commit sha", async () => {
+  const stub = stubGitHub((path) => {
+    if (path === "/repos/SaifSirhan/saif-git") {
+      return repoJson();
+    }
+    if (path === "/repos/SaifSirhan/saif-git/branches?per_page=100") {
+      return Response.json([
+        { name: "feature-x", commit: { sha: "aaa111" } },
+        { name: "main", commit: { sha: "bbb222" } },
+      ]);
+    }
+    return null;
+  });
+  try {
+    const response = await handleApi(request("/api/repositories/SaifSirhan/saif-git/branches", {
+      headers: { cookie: await sessionCookie() },
+    }), env);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.defaultBranch, "main");
+    assert.deepEqual(body.branches, [
+      { name: "main", sha: "bbb222", isDefault: true },
+      { name: "feature-x", sha: "aaa111", isDefault: false },
+    ]);
+  } finally {
+    stub.restore();
+  }
+});
+
+test("branch creation requires push permission", async () => {
+  const stub = stubGitHub((path) => {
+    if (path === "/repos/SaifSirhan/saif-git") {
+      return repoJson({ permissions: { pull: true, push: false, admin: false } });
+    }
+    return null;
+  });
+  try {
+    const response = await handleApi(request("/api/repositories/SaifSirhan/saif-git/branches", {
+      method: "POST",
+      headers: writeHeaders(await sessionCookie()),
+      body: JSON.stringify({ name: "notes", from: "main" }),
+    }), env);
+    assert.equal(response.status, 403);
+    assert.match((await response.json()).error, /cannot write/i);
+    assert.deepEqual(stub.calls.map((call) => call.path), ["/repos/SaifSirhan/saif-git"]);
+  } finally {
+    stub.restore();
+  }
+});
+
+test("branch creation refuses a request without the write header", async () => {
+  const stub = stubGitHub((path) => (path === "/repos/SaifSirhan/saif-git" ? repoJson() : null));
+  try {
+    const response = await handleApi(request("/api/repositories/SaifSirhan/saif-git/branches", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: PAGES_ORIGIN,
+        cookie: await sessionCookie(),
+      },
+      body: JSON.stringify({ name: "notes", from: "main" }),
+    }), env);
+    assert.equal(response.status, 403);
+    assert.match((await response.json()).error, /security header/i);
+  } finally {
+    stub.restore();
+  }
+});
+
+test("branch creation rejects an invalid branch name before calling GitHub", async () => {
+  const stub = stubGitHub((path) => (path === "/repos/SaifSirhan/saif-git" ? repoJson() : null));
+  try {
+    const response = await handleApi(request("/api/repositories/SaifSirhan/saif-git/branches", {
+      method: "POST",
+      headers: writeHeaders(await sessionCookie()),
+      body: JSON.stringify({ name: "refs/../notes", from: "main" }),
+    }), env);
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /branch name is not valid/i);
+  } finally {
+    stub.restore();
+  }
+});
+
+test("branch creation reports a missing source branch", async () => {
+  const stub = stubGitHub((path) => {
+    if (path === "/repos/SaifSirhan/saif-git") {
+      return repoJson();
+    }
+    if (path === "/repos/SaifSirhan/saif-git/git/ref/heads/gone") {
+      return Response.json({ message: "Not Found" }, { status: 404 });
+    }
+    return null;
+  });
+  try {
+    const response = await handleApi(request("/api/repositories/SaifSirhan/saif-git/branches", {
+      method: "POST",
+      headers: writeHeaders(await sessionCookie()),
+      body: JSON.stringify({ name: "notes", from: "gone" }),
+    }), env);
+    assert.equal(response.status, 404);
+    assert.match((await response.json()).error, /source branch "gone" does not exist/i);
+  } finally {
+    stub.restore();
+  }
+});
+
+test("branch creation turns GitHub's duplicate reference into a readable conflict", async () => {
+  const stub = stubGitHub((path, options) => {
+    if (path === "/repos/SaifSirhan/saif-git") {
+      return repoJson();
+    }
+    if (path === "/repos/SaifSirhan/saif-git/git/ref/heads/main") {
+      return Response.json({ object: { sha: "abcdef1" } });
+    }
+    if (path === "/repos/SaifSirhan/saif-git/git/refs" && options.method === "POST") {
+      return Response.json({
+        message: "Validation Failed",
+        errors: [{ resource: "Ref", field: "ref", code: "custom", message: "Reference already exists" }],
+      }, { status: 422 });
+    }
+    return null;
+  });
+  try {
+    const response = await handleApi(request("/api/repositories/SaifSirhan/saif-git/branches", {
+      method: "POST",
+      headers: writeHeaders(await sessionCookie()),
+      body: JSON.stringify({ name: "notes", from: "main" }),
+    }), env);
+    assert.equal(response.status, 409);
+    assert.match((await response.json()).error, /already exists/i);
+  } finally {
+    stub.restore();
+  }
+});
+
+test("branch creation points the new ref at the source head commit", async () => {
+  const stub = stubGitHub((path, options) => {
+    if (path === "/repos/SaifSirhan/saif-git") {
+      return repoJson();
+    }
+    if (path === "/repos/SaifSirhan/saif-git/git/ref/heads/main") {
+      return Response.json({ object: { sha: "abcdef1" } });
+    }
+    if (path === "/repos/SaifSirhan/saif-git/git/refs" && options.method === "POST") {
+      return Response.json({ ref: "refs/heads/notes", object: { sha: "abcdef1" } }, { status: 201 });
+    }
+    return null;
+  });
+  try {
+    const response = await handleApi(request("/api/repositories/SaifSirhan/saif-git/branches", {
+      method: "POST",
+      headers: writeHeaders(await sessionCookie()),
+      body: JSON.stringify({ name: "notes", from: "main" }),
+    }), env);
+    assert.equal(response.status, 201);
+    const body = await response.json();
+    assert.deepEqual(body.branch, { name: "notes", sha: "abcdef1" });
+
+    const created = stub.calls.find((call) => call.path === "/repos/SaifSirhan/saif-git/git/refs");
+    assert.equal(created.method, "POST");
+    assert.deepEqual(JSON.parse(created.body), { ref: "refs/heads/notes", sha: "abcdef1" });
+  } finally {
+    stub.restore();
+  }
+});
+
+test("changesets commit to the requested branch, not the default one", async () => {
+  const stub = stubGitHub((path, options) => {
+    if (path === "/repos/SaifSirhan/saif-git") {
+      return repoJson();
+    }
+    if (path.startsWith("/repos/SaifSirhan/saif-git/git/ref/heads/")) {
+      return Response.json({ object: { sha: "abcdef1" } });
+    }
+    if (path === "/repos/SaifSirhan/saif-git/git/commits/abcdef1") {
+      return Response.json({ tree: { sha: "base-tree" } });
+    }
+    if (path === "/repos/SaifSirhan/saif-git/git/blobs" && options.method === "POST") {
+      return Response.json({ sha: "blob-1" }, { status: 201 });
+    }
+    if (path === "/repos/SaifSirhan/saif-git/git/trees" && options.method === "POST") {
+      return Response.json({ sha: "new-tree" }, { status: 201 });
+    }
+    if (path === "/repos/SaifSirhan/saif-git/git/commits" && options.method === "POST") {
+      return Response.json({ sha: "new-commit", html_url: "https://github.com/SaifSirhan/saif-git/commit/new-commit" }, { status: 201 });
+    }
+    if (path === "/repos/SaifSirhan/saif-git/git/refs/heads/saif-notes" && options.method === "PATCH") {
+      return Response.json({ ref: "refs/heads/saif-notes", object: { sha: "new-commit" } });
+    }
+    return null;
+  });
+  try {
+    const response = await handleApi(request("/api/repositories/SaifSirhan/saif-git/changesets", {
+      method: "POST",
+      headers: writeHeaders(await sessionCookie()),
+      body: JSON.stringify({
+        branch: "saif-notes",
+        expectedHeadSha: "abcdef1",
+        message: "Edit on a branch",
+        changes: [{ operation: "update", path: "data/companies/cedar-coast.json", content: "{}" }],
+      }),
+    }), env);
+    assert.equal(response.status, 201);
+
+    const refUpdate = stub.calls.find((call) => call.method === "PATCH");
+    assert.equal(refUpdate.path, "/repos/SaifSirhan/saif-git/git/refs/heads/saif-notes");
+    assert.equal(JSON.parse(refUpdate.body).force, false);
+  } finally {
+    stub.restore();
+  }
+});

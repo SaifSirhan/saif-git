@@ -11,16 +11,18 @@ There is no build step and no framework.
 
 ## What changed from v1
 
-v1 was hardwired to one repository and offered branch creation, pull requests, and merges. v2 removes all of that:
+v1 was hardwired to one repository and offered pull requests and merges in the browser. v2 removed all of that; v2.1 brought branch viewing, branch creation, and per-branch editing back — but not pull requests or merges:
 
-| v1 | v2 |
+| v1 | v2 / v2.1 |
 | --- | --- |
 | One hardcoded `owner`/`repo` | Repository picker over your own, contributed, and starred repositories |
-| Branch selector | Always the repository's default branch |
-| Create branch / open PR / merge | Retired — do that on GitHub (`/api/branches`, `/api/pulls` return `410`) |
-| Single-file commit | Staged changeset: create, update, delete, rename, move in one atomic commit |
+| Branch selector | Branch selector per repository, with **New branch**; the choice is remembered per repository |
+| Open PR / merge in the browser | Retired — do that on GitHub (`/api/pulls` returns `410`) |
+| Single-file commit | Staged changeset: create, update, delete, rename, move in one atomic commit, on the selected branch |
 | Public anonymous browsing of one repo | Every `/api` read requires sign-in, so private repositories work |
 | Records from one repo | Dashboard aggregates `data/manifest.json` from a configured list of repositories |
+
+Typical two-person flow: create a branch here, edit records on it, push happens as part of the commit, then merge to the default branch on GitHub. The dashboard always reads each source's default branch, so your edits appear there only after that merge; every dashboard row shows the branch it was read from so unmerged work is not mistaken for lost work.
 
 ## Access model
 
@@ -55,14 +57,16 @@ The frontend is a hash-routed single page. `<meta name="saif-git-api">` in `inde
 | `#landing` | Sign-in entry point and the reason for the last rejection |
 | `#projects` | Scope tabs (All / Personal / Contributed / Starred), filter, recent repositories |
 | `#dashboard` | Companies and Tasks aggregated from `DASHBOARD_REPOS`, with per-row provenance |
-| `#repo/{owner}/{name}/code` / `#repo/{owner}/{name}/tree/{path}` | Tree listing and breadcrumb |
-| `#repo/{owner}/{name}/file/{path}` | File preview with line numbers |
-| `#repo/{owner}/{name}/commits` | Recent commits |
-| `#repo/{owner}/{name}/editor` | Staged changeset editor |
+| `#repo/{owner}/{name}/code` / `#repo/{owner}/{name}/tree/{path}` | Tree listing and breadcrumb on the selected branch |
+| `#repo/{owner}/{name}/file/{path}` | File preview with line numbers, on the selected branch |
+| `#repo/{owner}/{name}/commits` | Recent commits on the selected branch |
+| `#repo/{owner}/{name}/editor` | Staged changeset editor for the selected branch |
 
 Old v1 hashes still resolve: `#workbench` → editor, `#workspace` → dashboard, `#branches` → code, `#search` → projects. Unknown hashes fall back to `#landing`.
 
-Every repository view has **Open on GitHub** links, and the sidebar carries links to the repository, its branches, issues, pull requests, actions, and settings. Branch and merge work happens there.
+Every repository view has **Open on GitHub** links, and the sidebar carries links to the repository, its branches, issues, pull requests, actions, and settings. Pull requests and merges happen there.
+
+The branch selector is client state, not part of the URL: the hash routes above stay branch-free. Your selection is remembered per `owner/name` in `localStorage` and falls back to the default branch when it is unset or no longer exists. A deep link to a non-default branch is a GitHub concern.
 
 ## API surface
 
@@ -79,21 +83,23 @@ GET    /api/dashboard
 GET    /api/repositories/{owner}/{name}
 GET    /api/repositories/{owner}/{name}/tree/{branch}/{path}
 GET    /api/repositories/{owner}/{name}/file/{branch}/{path}
-GET    /api/repositories/{owner}/{name}/commits
+GET    /api/repositories/{owner}/{name}/commits?branch={branch}
+GET    /api/repositories/{owner}/{name}/branches
+POST   /api/repositories/{owner}/{name}/branches
 POST   /api/repositories/{owner}/{name}/changesets
 
-GET    /api/branches/...  /api/pulls/...             410 Gone (retired)
+GET    /api/pulls/...                                410 Gone (retired)
 ```
 
-The frontend always sends the literal branch segment `default`, which the Worker resolves to the repository's default branch. Nothing in the UI hardcodes `main`.
+`{branch}` is a real branch name or the literal `default`, which the Worker resolves to the repository's default branch. The UI sends the selected branch; nothing hardcodes `main`. Branch routes are repository-scoped sub-resources, so every one of them is keyed by `{owner}/{name}` and passes the same per-request permission check as a file read: `GET .../branches` needs `pull`, `POST .../branches` needs `push` plus the write header, and a new branch can only be created from a branch name the caller can already reach — never from an arbitrary commit SHA.
 
 ## Changing files
 
-Edits are staged in the browser and kept in `localStorage` per repository, so navigating away, reloading, or closing the tab does not lose them. The changeset is committed as one GitHub commit:
+Edits are staged in the browser and kept in `localStorage` per repository **and branch**, so navigating away, reloading, or closing the tab does not lose them and staged work cannot leak across branches. Switching the branch selector swaps in that branch's own changeset. The changeset is committed as one GitHub commit:
 
 ```json
 {
-  "branch": "default",
+  "branch": "feature-x",
   "message": "Add the North Gate record",
   "expectedHeadSha": "b3f1…",
   "changes": [
@@ -169,7 +175,7 @@ Open `http://127.0.0.1:8787/`. With `.dev.vars` as shipped, `PAGES_ORIGIN=http:/
 npm test
 ```
 
-The suite covers session sealing and tampering, the login allowlist, origin and anti-CSRF gates, path and branch validation, repository scope listing, tree and file typing, default-branch resolution, dashboard aggregation and failure reporting, changeset validation, and the non-fast-forward conflict path.
+The suite covers session sealing and tampering, the login allowlist, origin and anti-CSRF gates, path and branch validation, repository scope listing, tree and file typing, default-branch resolution, branch listing and creation (permissions, name validation, missing source, duplicate branch), dashboard aggregation and failure reporting, changeset validation, and the non-fast-forward conflict path on a named branch.
 
 ## Deployment
 
@@ -264,7 +270,7 @@ Then redeploy the Worker so `PAGES_ORIGIN` and that URL agree. A mismatch shows 
 - **A repository is missing from the picker:** your account cannot read it, or it is outside the selected scope.
 - **Dashboard row shows a failure:** that repository has no `data/manifest.json`, it is not valid JSON, or an entry points at a file that cannot be read.
 - **`409 The branch changed while you were editing`:** someone committed while your changeset was open. Use **Reload and retry**; your staged content is kept.
-- **`410` on an old link:** branch and pull-request actions moved to GitHub.
+- **`410` on an old link:** pull-request actions moved to GitHub. Branch viewing and creation are repository-scoped now.
 
 ## References
 

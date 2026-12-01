@@ -2,14 +2,15 @@
 
 Date: 2026-12-01
 Replaces: the earlier GitLab-style repository-browser architecture (in-app branches, pull requests, merges)
+Amended 2026-12-01 (v2.1): repository-scoped branch viewing, branch creation, and per-branch editing are back. Pull requests, merges, branch deletion, and conflict resolution remain out of scope. See "Branch scope" below.
 
 ## Product
 
-Saif Git is an authenticated dashboard over JSON records stored in GitHub repositories: companies and tasks for an external client, aggregated across repositories and editable in the browser. Routine development still happens in VS Code on a personal branch, pushed and merged on GitHub. This tool is not a Git client.
+Saif Git is an authenticated dashboard over JSON records stored in GitHub repositories: companies and tasks for an external client, aggregated across repositories and editable in the browser. Editing can target any branch, so two people can work without waiting on each other; the merge that publishes a branch to the default branch is done on GitHub. This tool is not a Git client.
 
-## Non-goals for v1
+## Non-goals
 
-In-app branch UI, in-app pull requests, in-app merges, conflict-resolution UI, multi-user presence, notifications, webhooks, server-side changeset storage, KV, Durable Objects, Cloudflare Pages hosting, and any caching layer.
+In-app pull requests, in-app merges, branch deletion, conflict-resolution UI, multi-user presence, notifications, webhooks, server-side changeset storage, KV, Durable Objects, Cloudflare Pages hosting, and any caching layer.
 
 ## Deployment
 
@@ -45,14 +46,20 @@ Payload: login, avatar URL, GitHub token, expiry. Encrypted and signed with `SES
 #landing                              sign-in gate for anonymous visitors
 #projects                             Personal / Contributed / Starred repository lists
 #dashboard                            aggregated Companies + Tasks tables
-#repo/{owner}/{name}/code             repository overview, default branch
+#repo/{owner}/{name}/code             repository overview, selected branch
 #repo/{owner}/{name}/tree/{path}      folder view
 #repo/{owner}/{name}/file/{path}      read-only file view
 #repo/{owner}/{name}/editor           staged multi-file changeset — the only write surface
 #repo/{owner}/{name}/commits          read-only history
 ```
 
-Deleted: `#repo/.../branches`, `#repo/.../collaborate`. Branch, PR, and merge actions become "Open on GitHub" links. Read routes always target the default branch; other branches are viewed on GitHub.
+Deleted: `#repo/.../branches`, `#repo/.../collaborate`. Merge and PR actions become "Open on GitHub" links.
+
+### Branch scope (v2.1)
+
+A repository view carries one selected branch. It is client state (`state.branch`), not a URL segment: the hash router stays untouched, and a deep link to a non-default branch remains a GitHub concern. The selection is persisted per `owner/name` and falls back to `defaultBranch` when unset or when the stored branch no longer exists.
+
+Read routes already accepted a `{branch}` segment in v2, where the frontend only ever sent the literal `default`. They now receive a real branch name, which `resolveBranch` validates before it reaches GitHub.
 
 ## Worker endpoints
 
@@ -66,11 +73,13 @@ GET  /api/repositories/{owner}/{name}
 GET  /api/repositories/{owner}/{name}/tree/{branch}/{path}
 GET  /api/repositories/{owner}/{name}/file/{branch}/{path}
 GET  /api/repositories/{owner}/{name}/commits?branch={branch}
+GET  /api/repositories/{owner}/{name}/branches
+POST /api/repositories/{owner}/{name}/branches
 POST /api/repositories/{owner}/{name}/changesets
 GET  /api/dashboard
 ```
 
-Deleted: `/api/branches`, `/api/pulls`, `/api/pulls/{n}/merge`. Every repository route is keyed by `{owner}/{name}` from the URL — there is no `CONFIG.owner` / `CONFIG.repo` left anywhere.
+Deleted: the **global** `/api/branches`, `/api/pulls`, `/api/pulls/{n}/merge` — they still return `410 Gone`. v2.1 adds branch handling only as a repository-scoped sub-resource, so every route stays keyed by `{owner}/{name}` from the URL and the per-request permission check still applies. There is no `CONFIG.owner` / `CONFIG.repo` anywhere.
 
 ### Contracts
 
@@ -99,6 +108,12 @@ Sources: `personal` = REST `GET /user/repos?affiliation=owner`; `starred` = REST
 
 **`GET .../commits?branch=`** → `{ branch, commits: [{ sha, message, author, authoredAt, htmlUrl }] }`
 
+**`GET .../branches`** → `{ defaultBranch, branches: [{ name, sha, isDefault }] }`
+First page only (100 branches), default branch listed first. Requires `pull`, like every read.
+
+**`POST .../branches`** — request body `{ "name": "feature-x", "from": "main" }` → `201 { ok: true, branch: { name, sha } }`
+Requires `push` and the write header, same gate as a changeset. `name` runs through `validateBranchName`; `from` resolves to a head commit via `git/ref/heads/{from}`, then `POST git/refs` creates `refs/heads/{name}`. A name that already exists surfaces GitHub's `422` as a readable conflict, never as a silent success. Branches are created from a named branch, not an arbitrary SHA, so a caller cannot point a ref at a commit they cannot already reach by name.
+
 **`POST .../changesets`** — request body:
 
 ```json
@@ -120,12 +135,14 @@ Operations: `create`, `update`, `delete`, `rename`, `move`. Git has no rename ob
 Success `201` → `{ ok: true, commit: { sha, htmlUrl } }`
 Conflict `409` → `{ ok: false, errorCode: "NON_FAST_FORWARD", currentHeadSha, message }`
 
-`expectedHeadSha` is the head the editor loaded. The commit uses it as its only parent and the ref update sends `force: false`, so a branch that moved mid-edit fails as non-fast-forward instead of silently dropping the newer commit.
+`expectedHeadSha` is the head the editor loaded **for that branch**. The commit uses it as its only parent and the ref update sends `force: false`, so a branch that moved mid-edit fails as non-fast-forward instead of silently dropping the newer commit. `branch` may be any existing branch; it is validated and checked against `push` permission, and a changeset can never create the ref it writes to — `POST .../branches` does that first.
 
-Changeset state itself lives only in the client (memory plus optional `localStorage`). The Worker holds nothing between requests.
+Changeset state itself lives only in the client (memory plus optional `localStorage`), keyed per `owner/name/branch` so staged work cannot leak across branches. The Worker holds nothing between requests.
 
 **`GET /api/dashboard`** → `{ sources: [{ owner, name, branch, manifest }], companies: [{ source: { owner, name, path }, record }], tasks: [same], failures: [{ owner, name, reason }] }`
 Sources come from `DASHBOARD_REPOS` (comma-separated `owner/name`), each expected to expose `data/manifest.json`. A repository that fails to load is reported in `failures` and does not blank the rest of the dashboard.
+
+The dashboard reads each source's **default branch** and is unchanged by v2.1: a record committed to a feature branch is deliberately invisible until it is merged. Because that could read as lost work, `sources[].branch` is rendered next to the records and the dashboard states which branch it aggregated.
 
 ## Component boundaries
 
@@ -135,7 +152,7 @@ Frontend (vanilla JS, hash-routed SPA):
 - **api-client** — Worker base URL, `credentials: 'include'`, JSON in/out, status → message mapping, timeouts
 - **router** — hash parse/build, route guards, current `{owner}/{name}` selection
 - **projects** — scope tabs, filter, recent repositories, open repository
-- **repo-browser** — tree, folder, file preview, commit list, GitHub links
+- **repo-browser** — branch selector and creation, tree, folder, file preview, commit list, GitHub links
 - **editor** — client-side staged changeset (the only writer), local validation, 409 recovery, optional draft persistence
 - **dashboard** — Companies/Tasks tables from `/api/dashboard`, per-row "edit in repository" handoff to the editor
 
