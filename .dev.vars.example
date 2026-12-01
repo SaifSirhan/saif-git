@@ -1,0 +1,7 @@
+# Copy to .dev.vars for local Worker testing only. Never commit the real file.
+GITHUB_CLIENT_ID=replace-with-oauth-app-client-id
+GITHUB_CLIENT_SECRET=replace-with-oauth-app-client-secret
+SESSION_SECRET=replace-with-at-least-32-random-characters
+ALLOWED_LOGINS=SaifSirhan,partner-github-login
+# Optional: must exactly match the OAuth App callback URL.
+# OAUTH_REDIRECT_URI=http://localhost:8787/api/auth/callback

@@ -1,0 +1,12 @@
+worker/
+tests/
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
+.nojekyll
+package.json
+package-lock.json
+wrangler.jsonc
+README.md
+.gitignore

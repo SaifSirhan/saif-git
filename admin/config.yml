@@ -1,0 +1,63 @@
+backend:
+  name: git-gateway
+  # Quick testing only: this public proxy is third-party and not for production.
+  base_url: https://decap-cms-oauth.netlify.app
+  branch: main
+
+collections:
+  - name: companies
+    label: Companies
+    folder: data/companies
+    format: json
+    create: true
+    slug: "{{slug}}"
+    identifier_field: name
+    fields:
+      - name: name
+        label: Name
+        widget: string
+      - name: industry
+        label: Industry
+        widget: select
+        options:
+          - Tech
+          - Finance
+          - Retail
+          - Other
+      - name: contact_email
+        label: Contact Email
+        widget: string
+      - name: status
+        label: Status
+        widget: select
+        options:
+          - Lead
+          - Active
+          - Inactive
+
+  - name: tasks
+    label: Tasks
+    folder: data/tasks
+    format: json
+    create: true
+    slug: "{{slug}}"
+    fields:
+      - name: title
+        label: Title
+        widget: string
+      - name: description
+        label: Description
+        widget: text
+      - name: status
+        label: Status
+        widget: select
+        options:
+          - Todo
+          - In Progress
+          - Done
+      - name: assignee
+        label: Assignee
+        widget: string
+      - name: due_date
+        label: Due Date
+        widget: datetime

@@ -1,0 +1,23 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Set GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, SESSION_SECRET, and ALLOWED_LOGINS
+  // with `wrangler secret put` or in the Cloudflare dashboard.
+  "name": "saif-git",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api", "/api/*"]
+  },
+  "vars": {
+    "GITHUB_OWNER": "SaifSirhan",
+    "GITHUB_REPO": "saif-git",
+    "GITHUB_BRANCH": "main",
+    "GITHUB_OAUTH_SCOPE": "public_repo",
+    "SESSION_TTL_SECONDS": "28800"
+  },
+  "observability": {
+    "enabled": true
+  }
+}

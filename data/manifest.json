@@ -1,0 +1,10 @@
+{
+  "companies": [
+    "data/companies/cedar-coast.json",
+    "data/companies/northstar-labs.json"
+  ],
+  "tasks": [
+    "data/tasks/publish-workspace-notes.json",
+    "data/tasks/review-launch-checklist.json"
+  ]
+}

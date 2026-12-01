@@ -3,53 +3,519 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Welcome to Saif Git, a simple static website ready for GitHub Pages.">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Saif Git is a repository workspace for files, commits, branches, and collaborations.">
   <title>Saif Git</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
   <script src="script.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to content</a>
-  <div class="page-shell">
-    <header class="site-header">
-      <div class="brand">
+
+  <svg class="icon-sprite" aria-hidden="true">
+    <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></symbol>
+    <symbol id="icon-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"></path></symbol>
+    <symbol id="icon-code" viewBox="0 0 24 24"><path d="m8 9-4 3 4 3M16 9l4 3-4 3M14 5l-4 14"></path></symbol>
+    <symbol id="icon-commit" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M3 12h6M15 12h6"></path></symbol>
+    <symbol id="icon-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"></circle><circle cx="18" cy="6" r="2"></circle><circle cx="6" cy="19" r="2"></circle><path d="M6 7v10M8 9c0 4 4 4 8 2.5"></path></symbol>
+    <symbol id="icon-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"></ellipse><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"></path></symbol>
+    <symbol id="icon-github" viewBox="0 0 24 24"><path d="M9 19c-4 1.5-4-2-6-2.5M15 21v-3.4c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6A4.7 4.7 0 0 0 18.7 6a4.4 4.4 0 0 0-.1-3.3S17.3 2.3 15 4a13.4 13.4 0 0 0-6 0C6.7 2.3 5.4 2.7 5.4 2.7A4.4 4.4 0 0 0 5.3 6 4.7 4.7 0 0 0 4 9.6c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"></path></symbol>
+    <symbol id="icon-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"></path></symbol>
+    <symbol id="icon-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6Z"></path><path d="M14 3v5h5"></path></symbol>
+    <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"></path></symbol>
+    <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"></path></symbol>
+    <symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"></path></symbol>
+    <symbol id="icon-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"></path><path d="M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"></path></symbol>
+    <symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"></path></symbol>
+    <symbol id="icon-alert" viewBox="0 0 24 24"><path d="M12 3 2 21h20Z"></path><path d="M12 9v5M12 18h.01"></path></symbol>
+    <symbol id="icon-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"></path></symbol>
+    <symbol id="icon-logout" viewBox="0 0 24 24"><path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5M15 8l4 4-4 4M19 12H9"></path></symbol>
+    <symbol id="icon-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.7M20 4v7h-7"></path></symbol>
+    <symbol id="icon-merge" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"></circle><circle cx="18" cy="19" r="2"></circle><circle cx="6" cy="19" r="2"></circle><path d="M6 7v10M8 7c0 6 8 2 8 10"></path></symbol>
+    <symbol id="icon-pencil" viewBox="0 0 24 24"><path d="m4 16-1 5 5-1L20 8l-4-4Z"></path><path d="m14 6 4 4"></path></symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7Z"></path></symbol>
+    <symbol id="icon-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></symbol>
+    <symbol id="icon-book" viewBox="0 0 24 24"><path d="M4 4h6a3 3 0 0 1 3 3v13a3 3 0 0 0-3-3H4ZM20 4h-4a3 3 0 0 0-3 3v13a3 3 0 0 1 3-3h4Z"></path></symbol>
+    <symbol id="icon-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.4 1a7 7 0 0 0-1.7-1L14.5 3h-5l-.3 3a7 7 0 0 0-1.7 1L5 6.1 3 9.5 5 11a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.5-1a7 7 0 0 0 1.7 1l.3 3h5l.3-3a7 7 0 0 0 1.7-1l2.5 1 2-3.4L19 13a7 7 0 0 0 0-1Z"></path></symbol>
+  </svg>
+
+  <header class="topbar">
+    <div class="topbar-start">
+      <button id="mobile-menu-button" class="icon-button mobile-menu-button" type="button" aria-label="Open navigation" aria-controls="mobile-nav-dialog" aria-expanded="false">
+        <svg aria-hidden="true"><use href="#icon-menu"></use></svg>
+      </button>
+      <a class="brand" href="#code" aria-label="Saif Git home">
         <span class="brand-mark" aria-hidden="true">SG</span>
-        <span>Saif Git</span>
-      </div>
-      <span class="header-label">STATIC SITE</span>
-    </header>
+        <span class="brand-name">Saif Git</span>
+      </a>
+    </div>
 
-    <main id="main-content" class="hero" tabindex="-1">
-      <p class="eyebrow">A fresh repository</p>
-      <h1>Saif Git</h1>
-      <p class="intro">Welcome to Saif Git.</p>
-      <p class="description">A clean starting point for a simple website, ready to publish with GitHub Pages.</p>
+    <button id="search-button" class="search-trigger" type="button" aria-haspopup="dialog" aria-controls="search-dialog">
+      <svg aria-hidden="true"><use href="#icon-search"></use></svg>
+      <span>Search or go to…</span>
+      <kbd>/</kbd>
+    </button>
 
-      <div class="actions">
-        <button id="toggle-note" class="toggle-button" type="button" aria-expanded="false" aria-controls="project-note" aria-describedby="interaction-status">
-          Show project note
-        </button>
-        <p id="interaction-status" class="status" role="status" aria-live="polite" aria-atomic="true">The project note is hidden.</p>
+    <div class="topbar-actions">
+      <a id="new-file-link" class="icon-button" href="https://github.com/SaifSirhan/saif-git/new/main" target="_blank" rel="noreferrer" aria-label="Create a new file on GitHub">
+        <svg aria-hidden="true"><use href="#icon-plus"></use></svg>
+      </a>
+      <div id="session-area" class="session-area" aria-live="polite">
+        <span class="session-loading">Checking access…</span>
       </div>
+    </div>
+  </header>
 
-      <div id="project-note" class="project-note" hidden>
-        <p>This space is ready for your project details.</p>
-      </div>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Repository navigation">
+      <div class="sidebar-inner">
+        <div class="sidebar-heading">
+          <span>Project</span>
+          <button id="sidebar-toggle" class="sidebar-toggle" type="button" aria-label="Collapse sidebar" aria-expanded="true">
+            <svg aria-hidden="true"><use href="#icon-chevron"></use></svg>
+          </button>
+        </div>
 
-      <div class="branch-trail" aria-hidden="true">
-        <span class="branch-label">main</span>
-        <span class="trail-line">
-          <span class="commit-dot"></span>
-          <span class="commit-dot"></span>
-          <span class="commit-dot is-current"></span>
-        </span>
-        <span class="branch-status">ready to push</span>
+        <nav aria-label="Repository views">
+          <p class="nav-group-label">Repository</p>
+          <a class="nav-item" href="#code" data-view="code">
+            <svg aria-hidden="true"><use href="#icon-code"></use></svg><span>Code</span>
+          </a>
+          <a class="nav-item" href="#commits" data-view="commits">
+            <svg aria-hidden="true"><use href="#icon-commit"></use></svg><span>Commits</span>
+          </a>
+          <a class="nav-item" href="#branches" data-view="branches">
+            <svg aria-hidden="true"><use href="#icon-branch"></use></svg><span>Branches</span>
+          </a>
+
+          <p class="nav-group-label">Workspace</p>
+          <a class="nav-item" href="#workspace" data-view="workspace">
+            <svg aria-hidden="true"><use href="#icon-database"></use></svg><span>Companies &amp; tasks</span>
+          </a>
+          <a class="nav-item" href="#workbench" data-view="workbench">
+            <svg aria-hidden="true"><use href="#icon-pencil"></use></svg><span>Collaborate</span>
+            <span id="nav-write-badge" class="nav-badge" hidden>Write</span>
+          </a>
+          <a class="nav-item" href="admin/">
+            <svg aria-hidden="true"><use href="#icon-lock"></use></svg><span>Content admin</span>
+          </a>
+
+          <p class="nav-group-label">GitHub</p>
+          <a class="nav-item nav-external" href="https://github.com/SaifSirhan/saif-git" target="_blank" rel="noreferrer">
+            <svg aria-hidden="true"><use href="#icon-github"></use></svg><span>Repository</span>
+            <svg class="nav-external-icon" aria-hidden="true"><use href="#icon-external"></use></svg>
+          </a>
+          <a class="nav-item nav-external" href="https://github.com/SaifSirhan/saif-git/issues" target="_blank" rel="noreferrer">
+            <svg aria-hidden="true"><use href="#icon-alert"></use></svg><span>Issues</span>
+            <svg class="nav-external-icon" aria-hidden="true"><use href="#icon-external"></use></svg>
+          </a>
+          <a class="nav-item nav-external" href="https://github.com/SaifSirhan/saif-git/pulls" target="_blank" rel="noreferrer">
+            <svg aria-hidden="true"><use href="#icon-merge"></use></svg><span>Pull requests</span>
+            <svg class="nav-external-icon" aria-hidden="true"><use href="#icon-external"></use></svg>
+          </a>
+          <a class="nav-item nav-external" href="https://github.com/SaifSirhan/saif-git/actions" target="_blank" rel="noreferrer">
+            <svg aria-hidden="true"><use href="#icon-play"></use></svg><span>Actions</span>
+            <svg class="nav-external-icon" aria-hidden="true"><use href="#icon-external"></use></svg>
+          </a>
+          <a class="nav-item nav-external" href="https://github.com/SaifSirhan/saif-git/settings" target="_blank" rel="noreferrer">
+            <svg aria-hidden="true"><use href="#icon-settings"></use></svg><span>Settings</span>
+            <svg class="nav-external-icon" aria-hidden="true"><use href="#icon-external"></use></svg>
+          </a>
+        </nav>
       </div>
+    </aside>
+
+    <main id="main-content" tabindex="-1">
+      <section id="view-code" class="view" aria-labelledby="repo-title" hidden>
+        <div class="repo-layout">
+          <div class="repo-primary">
+            <nav id="breadcrumb" class="breadcrumb" aria-label="Breadcrumb">
+              <a href="https://github.com/SaifSirhan" target="_blank" rel="noreferrer">SaifSirhan</a>
+              <span aria-hidden="true">/</span>
+              <a href="#code">saif-git</a>
+            </nav>
+
+            <div class="repo-heading">
+              <div class="repo-title-group">
+                <span class="repo-icon" aria-hidden="true"><svg><use href="#icon-book"></use></svg></span>
+                <div>
+                  <h1 id="repo-title">Saif Git</h1>
+                  <p class="repo-subtitle">
+                    <span id="repo-visibility">Public repository</span>
+                    <span aria-hidden="true">·</span>
+                    <span id="repo-language">CSS</span>
+                  </p>
+                </div>
+              </div>
+              <div class="repo-actions">
+                <label class="branch-control">
+                  <span class="visually-hidden">Current branch</span>
+                  <svg aria-hidden="true"><use href="#icon-branch"></use></svg>
+                  <select id="repo-branch-select" aria-label="Switch branch">
+                    <option value="main">main</option>
+                  </select>
+                </label>
+                <button id="find-file-button" class="btn" type="button">
+                  <svg aria-hidden="true"><use href="#icon-search"></use></svg>
+                  Find file
+                </button>
+                <details class="code-menu">
+                  <summary class="btn btn-primary">
+                    <svg aria-hidden="true"><use href="#icon-code"></use></svg>
+                    Code
+                  </summary>
+                  <div class="code-menu-panel">
+                    <p class="menu-title">Clone</p>
+                    <div class="clone-row">
+                      <code id="clone-url">https://github.com/SaifSirhan/saif-git.git</code>
+                      <button id="copy-clone-button" class="icon-button" type="button" aria-label="Copy clone URL">
+                        <svg aria-hidden="true"><use href="#icon-copy"></use></svg>
+                      </button>
+                    </div>
+                    <a id="download-zip-link" class="menu-link" href="https://github.com/SaifSirhan/saif-git/archive/refs/heads/main.zip">
+                      <svg aria-hidden="true"><use href="#icon-download"></use></svg>Download ZIP
+                    </a>
+                    <a id="open-github-link" class="menu-link" href="https://github.com/SaifSirhan/saif-git" target="_blank" rel="noreferrer">
+                      <svg aria-hidden="true"><use href="#icon-external"></use></svg>Open on GitHub
+                    </a>
+                  </div>
+                </details>
+              </div>
+            </div>
+
+            <p id="repo-status" class="status-line" role="status" aria-live="polite">Loading repository…</p>
+            <p id="repo-error" class="alert" role="alert" hidden></p>
+
+            <div id="latest-commit" class="latest-commit" hidden>
+              <div class="avatar avatar-small" aria-hidden="true" data-avatar>SS</div>
+              <div class="latest-commit-main">
+                <a id="latest-commit-message" class="latest-commit-message" href="https://github.com/SaifSirhan/saif-git" target="_blank" rel="noreferrer">Latest commit</a>
+                <p class="latest-commit-meta">
+                  <span id="latest-commit-author">SaifSirhan</span>
+                  <span aria-hidden="true">·</span>
+                  <time id="latest-commit-time">just now</time>
+                </p>
+              </div>
+              <div class="latest-commit-actions">
+                <button id="copy-commit-button" class="btn btn-compact" type="button">
+                  <svg aria-hidden="true"><use href="#icon-copy"></use></svg>
+                  <span id="latest-commit-sha">--------</span>
+                </button>
+                <a class="btn btn-compact" href="#commits">History</a>
+              </div>
+            </div>
+
+            <div class="file-panel">
+              <div class="file-panel-toolbar">
+                <span id="current-path-label">Repository root</span>
+                <button id="copy-path-button" class="btn btn-compact" type="button">
+                  <svg aria-hidden="true"><use href="#icon-copy"></use></svg>Copy path
+                </button>
+              </div>
+              <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="files-caption">
+                <table class="file-table">
+                  <caption id="files-caption" class="visually-hidden">Repository files and folders</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Name</th>
+                      <th scope="col">Last commit</th>
+                      <th scope="col">Last update</th>
+                    </tr>
+                  </thead>
+                  <tbody id="repo-tree-body">
+                    <tr><td colspan="3" class="empty-cell">Loading files…</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <aside class="project-info" aria-labelledby="project-info-title">
+            <h2 id="project-info-title">Project information</h2>
+            <div class="project-meter" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+            <dl class="project-stats">
+              <div><dt>Commits</dt><dd id="project-commit-count">—</dd></div>
+              <div><dt>Branches</dt><dd id="project-branch-count">—</dd></div>
+              <div><dt>Tags</dt><dd id="project-tag-count">—</dd></div>
+              <div><dt>Language</dt><dd id="project-language">—</dd></div>
+              <div><dt>Size</dt><dd id="project-size">—</dd></div>
+            </dl>
+            <div class="project-links">
+              <a id="readme-link" href="#file/README.md">
+                <svg aria-hidden="true"><use href="#icon-book"></use></svg>README
+              </a>
+              <a id="project-admin-link" href="admin/">
+                <svg aria-hidden="true"><use href="#icon-lock"></use></svg>Content admin
+              </a>
+              <a href="https://github.com/SaifSirhan/saif-git" target="_blank" rel="noreferrer">
+                <svg aria-hidden="true"><use href="#icon-github"></use></svg>GitHub repository
+              </a>
+            </div>
+            <p class="project-created">Created <time id="project-created">—</time></p>
+            <div class="project-note">
+              <strong>Access</strong>
+              <p>Reading is public. Branch, commit, pull-request, and merge actions require an approved GitHub account.</p>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section id="view-file" class="view" aria-labelledby="file-title" hidden>
+        <nav id="file-breadcrumb" class="breadcrumb" aria-label="File breadcrumb"></nav>
+        <header class="file-heading">
+          <div>
+            <p class="eyebrow">File preview</p>
+            <h1 id="file-title">File</h1>
+            <p id="file-meta" class="file-meta"></p>
+          </div>
+          <div class="file-actions">
+            <a id="file-github-link" class="btn" href="https://github.com/SaifSirhan/saif-git" target="_blank" rel="noreferrer">
+              <svg aria-hidden="true"><use href="#icon-external"></use></svg>GitHub
+            </a>
+            <a id="file-download-link" class="btn" href="https://github.com/SaifSirhan/saif-git">
+              <svg aria-hidden="true"><use href="#icon-download"></use></svg>Download
+            </a>
+            <button id="copy-file-button" class="btn btn-primary" type="button">
+              <svg aria-hidden="true"><use href="#icon-copy"></use></svg>Copy contents
+            </button>
+          </div>
+        </header>
+        <p id="file-status" class="status-line" role="status" aria-live="polite"></p>
+        <p id="file-error" class="alert" role="alert" hidden></p>
+        <div id="file-content" class="code-panel" tabindex="0" role="region" aria-labelledby="file-title">
+          <p class="empty-cell">Choose a file from the repository.</p>
+        </div>
+      </section>
+
+      <section id="view-commits" class="view" aria-labelledby="commits-title" hidden>
+        <header class="view-heading">
+          <div>
+            <p class="eyebrow">History</p>
+            <h1 id="commits-title">Commits</h1>
+            <p class="view-description">Every change on the selected branch, newest first.</p>
+          </div>
+          <a class="btn" href="https://github.com/SaifSirhan/saif-git/commits/main" target="_blank" rel="noreferrer">
+            <svg aria-hidden="true"><use href="#icon-external"></use></svg>View on GitHub
+          </a>
+        </header>
+        <p id="commits-status" class="status-line" role="status" aria-live="polite"></p>
+        <ol id="commits-list" class="commit-list"></ol>
+      </section>
+
+      <section id="view-branches" class="view" aria-labelledby="branches-title" hidden>
+        <header class="view-heading">
+          <div>
+            <p class="eyebrow">Refs</p>
+            <h1 id="branches-title">Branches</h1>
+            <p class="view-description">Switch the repository view or start a new collaboration branch.</p>
+          </div>
+          <a class="btn" href="https://github.com/SaifSirhan/saif-git/branches" target="_blank" rel="noreferrer">
+            <svg aria-hidden="true"><use href="#icon-external"></use></svg>Manage on GitHub
+          </a>
+        </header>
+        <p id="branches-status" class="status-line" role="status" aria-live="polite"></p>
+        <ul id="branches-list" class="branch-list"></ul>
+      </section>
+
+      <section id="view-workspace" class="view" aria-labelledby="workspace-title" hidden>
+        <header class="view-heading">
+          <div>
+            <p class="eyebrow">JSON data</p>
+            <h1 id="workspace-title">Companies &amp; tasks</h1>
+            <p class="view-description">The structured records stored alongside the repository files.</p>
+          </div>
+          <a class="btn" href="admin/">Open content admin</a>
+        </header>
+        <div class="stats" aria-label="Record counts">
+          <div class="stat-card"><span>Companies</span><strong id="company-count">—</strong></div>
+          <div class="stat-card"><span>Tasks</span><strong id="task-count">—</strong></div>
+          <div class="stat-card"><span>Storage</span><strong>JSON in Git</strong></div>
+        </div>
+        <p id="workspace-status" class="status-line" role="status" aria-live="polite"></p>
+        <p id="workspace-notice" class="notice" hidden></p>
+        <p id="workspace-error" class="alert" role="alert" hidden></p>
+
+        <section class="data-section" aria-labelledby="companies-heading">
+          <div class="section-heading">
+            <div><p class="eyebrow">Directory</p><h2 id="companies-heading">Companies</h2></div>
+            <span class="record-count"><span id="company-section-count">0</span> records</span>
+          </div>
+          <p id="companies-error" class="alert" role="alert" hidden></p>
+          <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="companies-caption">
+            <table>
+              <caption id="companies-caption" class="visually-hidden">Companies stored in the workspace</caption>
+              <thead><tr><th scope="col">Name</th><th scope="col">Industry</th><th scope="col">Status</th><th scope="col">Contact email</th></tr></thead>
+              <tbody id="companies-body"><tr><td colspan="4">Open this view to load companies.</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="data-section" aria-labelledby="tasks-heading">
+          <div class="section-heading">
+            <div><p class="eyebrow">Work queue</p><h2 id="tasks-heading">Tasks</h2></div>
+            <span class="record-count"><span id="task-section-count">0</span> records</span>
+          </div>
+          <p id="tasks-error" class="alert" role="alert" hidden></p>
+          <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="tasks-caption">
+            <table class="tasks-table">
+              <caption id="tasks-caption" class="visually-hidden">Tasks stored in the workspace</caption>
+              <thead><tr><th scope="col">Title</th><th scope="col">Description</th><th scope="col">Status</th><th scope="col">Assignee</th><th scope="col">Due date</th></tr></thead>
+              <tbody id="tasks-body"><tr><td colspan="5">Open this view to load tasks.</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <section id="view-workbench" class="view" aria-labelledby="workbench-title" hidden>
+        <header class="view-heading">
+          <div>
+            <p class="eyebrow">Secure collaboration</p>
+            <h1 id="workbench-title">Collaborate</h1>
+            <p class="view-description">Create a branch, commit a file, open a pull request, and merge it after review.</p>
+          </div>
+          <span id="workbench-access" class="access-badge">Public read-only</span>
+        </header>
+
+        <div id="auth-gate" class="auth-gate">
+          <svg aria-hidden="true"><use href="#icon-lock"></use></svg>
+          <div>
+            <h2>Sign in with GitHub to change the repository</h2>
+            <p>Your GitHub account must be a repository collaborator and appear on the server-side allowlist. No shared password is used.</p>
+            <p id="auth-status" class="status-line" role="status" aria-live="polite">Checking sign-in status…</p>
+            <a id="sign-in-workbench" class="btn btn-primary" href="/api/auth/login">Sign in with GitHub</a>
+          </div>
+        </div>
+
+        <div id="workbench-content" class="workbench-grid" hidden>
+          <section class="workbench-card" aria-labelledby="branch-form-title">
+            <div class="card-heading">
+              <div><p class="eyebrow">Step 1</p><h2 id="branch-form-title">Create a branch</h2></div>
+              <svg aria-hidden="true"><use href="#icon-branch"></use></svg>
+            </div>
+            <form id="branch-form" class="form-grid">
+              <label>Source branch<select id="branch-source" name="source" required></select></label>
+              <label>New branch name<input id="branch-name" name="branch" required placeholder="feature/my-change" autocomplete="off"></label>
+              <button class="btn btn-primary" type="submit">Create branch</button>
+            </form>
+            <p id="branch-status" class="form-status" role="status" aria-live="polite"></p>
+          </section>
+
+          <section class="workbench-card" aria-labelledby="commit-form-title">
+            <div class="card-heading">
+              <div><p class="eyebrow">Step 2</p><h2 id="commit-form-title">Commit a file</h2></div>
+              <svg aria-hidden="true"><use href="#icon-pencil"></use></svg>
+            </div>
+            <form id="commit-form" class="form-grid">
+              <label>Branch<select id="commit-branch" name="branch" required></select></label>
+              <label>File path<input id="commit-path" name="path" required placeholder="docs/notes.md" autocomplete="off"></label>
+              <div class="form-actions">
+                <button id="load-file-button" class="btn" type="button">Load current file</button>
+                <span id="commit-file-status" class="form-status" role="status" aria-live="polite"></span>
+              </div>
+              <label>File contents<textarea id="commit-content" name="content" rows="12" spellcheck="false"></textarea></label>
+              <label>Commit message<input id="commit-message" name="message" required maxlength="200" placeholder="Describe the change" autocomplete="off"></label>
+              <button class="btn btn-primary" type="submit">Commit to branch</button>
+            </form>
+            <p id="commit-status" class="form-status" role="status" aria-live="polite"></p>
+          </section>
+
+          <section class="workbench-card workbench-wide" aria-labelledby="pr-form-title">
+            <div class="card-heading">
+              <div><p class="eyebrow">Step 3</p><h2 id="pr-form-title">Open a pull request</h2></div>
+              <svg aria-hidden="true"><use href="#icon-merge"></use></svg>
+            </div>
+            <form id="pr-form" class="form-grid form-grid-two">
+              <label>Head branch<select id="pr-head" name="head" required></select></label>
+              <label>Base branch<select id="pr-base" name="base" required></select></label>
+              <label class="span-two">Title<input id="pr-title" name="title" required maxlength="200" placeholder="Summarize the change" autocomplete="off"></label>
+              <label class="span-two">Description<textarea id="pr-body" name="body" rows="4" placeholder="Explain what changed and why."></textarea></label>
+              <button class="btn btn-primary" type="submit">Open pull request</button>
+            </form>
+            <p id="pr-status" class="form-status" role="status" aria-live="polite"></p>
+
+            <div class="pr-section">
+              <div class="section-heading">
+                <div><h3>Open pull requests</h3><p class="muted">Review before merging into the base branch.</p></div>
+                <button id="refresh-prs" class="btn btn-compact" type="button">
+                  <svg aria-hidden="true"><use href="#icon-refresh"></use></svg>Refresh
+                </button>
+              </div>
+              <ul id="pr-list" class="pr-list"></ul>
+            </div>
+          </section>
+
+          <section class="workbench-card workbench-wide danger-zone" aria-labelledby="session-title">
+            <div class="card-heading">
+              <div><p class="eyebrow">Session</p><h2 id="session-title">Signed in as <span id="session-login">—</span></h2></div>
+              <svg aria-hidden="true"><use href="#icon-user"></use></svg>
+            </div>
+            <p class="muted">Writes are tied to your GitHub account. Sign out when you finish on a shared device.</p>
+            <button id="sign-out-button" class="btn btn-danger" type="button">
+              <svg aria-hidden="true"><use href="#icon-logout"></use></svg>Sign out
+            </button>
+            <p id="sign-out-status" class="form-status" role="status" aria-live="polite"></p>
+          </section>
+        </div>
+      </section>
     </main>
-
-    <footer class="site-footer">
-      <p>Plain HTML, CSS, and JavaScript.</p>
-    </footer>
   </div>
+
+  <footer class="site-footer">
+    <p>Public repository view. Write actions require GitHub sign-in and repository permission.</p>
+  </footer>
+
+  <div id="toast-region" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
+
+  <dialog id="search-dialog" class="search-dialog" aria-labelledby="search-title">
+    <div class="dialog-header">
+      <h1 id="search-title">Search or go to</h1>
+      <button id="search-close" class="icon-button" type="button" aria-label="Close search">
+        <svg aria-hidden="true"><use href="#icon-plus"></use></svg>
+      </button>
+    </div>
+    <label class="search-field">
+      <span class="visually-hidden">Search files, commits, branches, or views</span>
+      <svg aria-hidden="true"><use href="#icon-search"></use></svg>
+      <input id="search-input" type="search" autocomplete="off" placeholder="Search files, commits, branches…" autofocus>
+    </label>
+    <p id="search-status" class="status-line" role="status" aria-live="polite"></p>
+    <ul id="search-results" class="search-results"></ul>
+  </dialog>
+
+  <dialog id="merge-dialog" class="merge-dialog" aria-labelledby="merge-title">
+    <div class="dialog-header">
+      <h1 id="merge-title">Merge pull request?</h1>
+      <button type="button" class="icon-button" data-close-merge aria-label="Close merge dialog">
+        <svg aria-hidden="true"><use href="#icon-plus"></use></svg>
+      </button>
+    </div>
+    <p id="merge-meta" class="muted"></p>
+    <p class="notice">This changes the base branch immediately. Review the pull request on GitHub first if you have not done so.</p>
+    <p id="merge-status" class="form-status" role="status" aria-live="polite"></p>
+    <form method="dialog" class="dialog-actions">
+      <button class="btn" value="cancel" autofocus>Cancel</button>
+      <button id="merge-confirm" class="btn btn-danger" value="merge">Merge pull request</button>
+    </form>
+  </dialog>
+
+  <dialog id="mobile-nav-dialog" class="mobile-nav-dialog" aria-labelledby="mobile-nav-title">
+    <div class="dialog-header">
+      <h1 id="mobile-nav-title">Repository menu</h1>
+      <button id="mobile-nav-close" type="button" class="icon-button" aria-label="Close navigation">
+        <svg aria-hidden="true"><use href="#icon-plus"></use></svg>
+      </button>
+    </div>
+    <nav aria-label="Mobile repository navigation">
+      <a class="nav-item" href="#code" data-view="code"><svg aria-hidden="true"><use href="#icon-code"></use></svg><span>Code</span></a>
+      <a class="nav-item" href="#commits" data-view="commits"><svg aria-hidden="true"><use href="#icon-commit"></use></svg><span>Commits</span></a>
+      <a class="nav-item" href="#branches" data-view="branches"><svg aria-hidden="true"><use href="#icon-branch"></use></svg><span>Branches</span></a>
+      <a class="nav-item" href="#workspace" data-view="workspace"><svg aria-hidden="true"><use href="#icon-database"></use></svg><span>Companies &amp; tasks</span></a>
+      <a class="nav-item" href="#workbench" data-view="workbench"><svg aria-hidden="true"><use href="#icon-pencil"></use></svg><span>Collaborate</span></a>
+      <a class="nav-item" href="admin/"><svg aria-hidden="true"><use href="#icon-lock"></use></svg><span>Content admin</span></a>
+      <a class="nav-item" href="https://github.com/SaifSirhan/saif-git" target="_blank" rel="noreferrer"><svg aria-hidden="true"><use href="#icon-github"></use></svg><span>GitHub repository</span></a>
+    </nav>
+  </dialog>
 </body>
 </html>
