@@ -10,4 +10,5 @@ package.json
 package-lock.json
 wrangler.jsonc
 README.md
+Architecture.v2.md
 .gitignore
