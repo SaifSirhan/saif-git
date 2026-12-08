@@ -185,8 +185,8 @@ test("projects reads starred repositories", async () => {
   }
 });
 
-test("projects uses GraphQL for the contributed scope", async () => {
-  const stub = stubGitHub((path, options) => {
+function contributedStub(viewerPermission) {
+  return stubGitHub((path, options) => {
     if (path === "/graphql" && options.method === "POST") {
       return Response.json({
         data: {
@@ -200,7 +200,7 @@ test("projects uses GraphQL for the contributed scope", async () => {
               url: "https://github.com/SaifSirhan/company-records",
               pushedAt: "2026-12-01T00:00:00Z",
               defaultBranchRef: { name: "main" },
-              permissions: { admin: false, push: true, pull: true },
+              ...(viewerPermission === null ? {} : { viewerPermission }),
             }],
           },
         },
@@ -208,16 +208,47 @@ test("projects uses GraphQL for the contributed scope", async () => {
     }
     return null;
   });
+}
+
+async function contributedSummary(viewerPermission) {
+  const stub = contributedStub(viewerPermission);
   try {
     const response = await handleApi(request("/api/projects?scope=contributed", {
       headers: { cookie: await sessionCookie() },
     }), env);
     const body = await response.json();
-    assert.equal(body.repositories[0].fullName, "SaifSirhan/company-records");
-    assert.equal(body.repositories[0].private, true);
-    assert.match(stub.calls[0].body, /involves:@viewer/);
+    return { repo: body.repositories[0], query: stub.calls[0].body };
   } finally {
     stub.restore();
+  }
+}
+
+// GitHub removed Repository.permissions from the GraphQL schema; viewerPermission
+// is the only field that answers this now, so the fixture must use its real shape.
+test("projects uses GraphQL viewerPermission for the contributed scope", async () => {
+  const { repo, query } = await contributedSummary("WRITE");
+  assert.equal(repo.fullName, "SaifSirhan/company-records");
+  assert.equal(repo.private, true);
+  assert.match(query, /involves:@viewer/);
+  assert.match(query, /viewerPermission/);
+  assert.doesNotMatch(query, /permissions\s*\{/);
+  assert.equal(repo.defaultBranch, "main");
+});
+
+test("contributed viewerPermission maps to the same pull, push and admin flags as REST", async () => {
+  const expected = {
+    READ: { pull: true, push: false, admin: false },
+    TRIAGE: { pull: true, push: false, admin: false },
+    MODERATE: { pull: true, push: false, admin: false },
+    WRITE: { pull: true, push: true, admin: false },
+    MAINTAIN: { pull: true, push: true, admin: false },
+    ADMIN: { pull: true, push: true, admin: true },
+    null: { pull: false, push: false, admin: false },
+    "": { pull: false, push: false, admin: false },
+  };
+  for (const [role, flags] of Object.entries(expected)) {
+    const { repo } = await contributedSummary(role === "null" ? null : role);
+    assert.deepEqual(repo.permissions, flags, `viewerPermission ${JSON.stringify(role)}`);
   }
 });
 

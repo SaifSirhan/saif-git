@@ -26,7 +26,7 @@ const CONTRIBUTED_QUERY = `
           url
           pushedAt
           defaultBranchRef { name }
-          permissions { admin push pull }
+          viewerPermission
         }
       }
     }
@@ -34,6 +34,20 @@ const CONTRIBUTED_QUERY = `
 `;
 
 const SCOPES = new Set(["personal", "contributed", "starred", "all"]);
+
+// GitHub removed Repository.permissions from the GraphQL schema; viewerPermission
+// is a single enum, so the REST-style flags are reconstructed from it here.
+const PULL_ROLES = new Set(["READ", "TRIAGE", "MODERATE", "WRITE", "MAINTAIN", "ADMIN"]);
+const PUSH_ROLES = new Set(["WRITE", "MAINTAIN", "ADMIN"]);
+
+function permissionsFromViewerRole(role) {
+  const value = typeof role === "string" ? role.toUpperCase() : "";
+  return {
+    pull: PULL_ROLES.has(value),
+    push: PUSH_ROLES.has(value),
+    admin: value === "ADMIN",
+  };
+}
 
 function graphqlRepoSummary(node) {
   return {
@@ -45,11 +59,7 @@ function graphqlRepoSummary(node) {
     defaultBranch: node.defaultBranchRef?.name || "main",
     private: Boolean(node.isPrivate),
     updatedAt: node.pushedAt || "",
-    permissions: {
-      pull: Boolean(node.permissions?.pull),
-      push: Boolean(node.permissions?.push),
-      admin: Boolean(node.permissions?.admin),
-    },
+    permissions: permissionsFromViewerRole(node.viewerPermission),
     githubUrl: node.url || "",
   };
 }
