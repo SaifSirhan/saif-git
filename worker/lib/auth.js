@@ -59,7 +59,10 @@ function pagesTarget(env, hash) {
   if (!origin) {
     throw new ApiError("PAGES_ORIGIN is not configured on this deployment.", 503);
   }
-  return `${origin}/#${hash}`;
+  // PAGES_ORIGIN stays a bare origin because the browser's Origin header never
+  // carries a path; a Pages project site needs this separate path to redirect.
+  const basePath = (env.PAGES_BASE_PATH || "").trim().replace(/^\/+/u, "").replace(/\/+$/u, "");
+  return basePath ? `${origin}/${basePath}#${hash}` : `${origin}/#${hash}`;
 }
 
 export async function handleSession(request, env) {

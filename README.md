@@ -48,6 +48,8 @@ The Worker never returns the GitHub token to page JavaScript. The session cookie
 
 `PAGES_ORIGIN` is an exact-origin allowlist, not a wildcard. It does two jobs at once: it is the CORS `Access-Control-Allow-Origin` value, and it is the CSRF check on every write. A request from any other origin is rejected with `403 ORIGIN_NOT_ALLOWED`.
 
+`PAGES_ORIGIN` holds **no path**, because a browser's `Origin` header never carries one. When the frontend is a GitHub Pages *project* site it lives under a path, so that path goes in `PAGES_BASE_PATH` and is used only to build the OAuth redirect after sign-in. Leave it unset when the app is served from the origin root.
+
 ## Views and routes
 
 The frontend is a hash-routed single page. `<meta name="saif-git-api">` in `index.html` tells it where the Worker is; `/api` means "same origin".
@@ -175,7 +177,7 @@ Open `http://127.0.0.1:8787/`. With `.dev.vars` as shipped, `PAGES_ORIGIN=http:/
 npm test
 ```
 
-The suite covers session sealing and tampering, the login allowlist, origin and anti-CSRF gates, path and branch validation, repository scope listing, tree and file typing, default-branch resolution, branch listing and creation (permissions, name validation, missing source, duplicate branch), dashboard aggregation and failure reporting, changeset validation, and the non-fast-forward conflict path on a named branch.
+The suite covers session sealing and tampering, the login allowlist, origin and anti-CSRF gates, the OAuth callback redirect with and without a `PAGES_BASE_PATH`, path and branch validation, repository scope listing, tree and file typing, default-branch resolution, branch listing and creation (permissions, name validation, missing source, duplicate branch), dashboard aggregation and failure reporting, changeset validation, and the non-fast-forward conflict path on a named branch.
 
 ## Deployment
 
@@ -220,7 +222,8 @@ In `wrangler.jsonc` (or with `wrangler secret put` if you prefer to keep them ou
 
 | Variable | Meaning |
 | --- | --- |
-| `PAGES_ORIGIN` | Exact browser origin allowed to call the Worker. `https://saifsirhan.github.io` for Pages; only the origin matters, not the `/saif-git/` path. Comma-separated for more than one. |
+| `PAGES_ORIGIN` | Exact browser origin allowed to call the Worker. `https://saifsirhan.github.io` for Pages; only the origin, never a path. Comma-separated for more than one. |
+| `PAGES_BASE_PATH` | Where the Pages site is mounted, e.g. `/saif-git` for a project site. Only the OAuth redirect uses it. Unset means the origin root. |
 | `DASHBOARD_REPOS` | Comma-separated `owner/name` list the dashboard aggregates. |
 | `GITHUB_OAUTH_SCOPE` | Default `repo`. Keep `repo` if any source repository is private. |
 | `SESSION_TTL_SECONDS` | Default `28800` (8 hours), clamped to 300–604800. |
@@ -237,6 +240,10 @@ For Pages, edit `index.html` so the frontend knows where the API lives:
 ```
 
 Then redeploy the Worker so `PAGES_ORIGIN` and that URL agree. A mismatch shows up as `403` on reads and writes, not as a CORS warning you can ignore.
+
+If the site is a project site such as `https://<user>.github.io/saif-git/`, set `PAGES_BASE_PATH=/saif-git` in the same redeploy. Without it, sign-in succeeds and lands you on the wrong page, because the Worker can only redirect to the bare origin.
+
+Using the Worker URL as the app instead of Pages works for browsing, but writes need the Worker's own origin in `PAGES_ORIGIN` too. Otherwise every commit from that URL is refused with `403 ORIGIN_NOT_ALLOWED`.
 
 ### 6. Add a collaborator
 
@@ -266,6 +273,7 @@ Then redeploy the Worker so `PAGES_ORIGIN` and that URL agree. A mismatch shows 
 - **Sign-in says OAuth is not configured:** set the four secrets.
 - **Sign-in returns `503` about `PAGES_ORIGIN`:** the variable is empty on that deployment; set it before the first login.
 - **`403 ORIGIN_NOT_ALLOWED`:** `PAGES_ORIGIN` does not exactly match the browser origin (scheme, host, and port).
+- **Sign-in lands on the wrong page:** the Worker redirects to `PAGES_ORIGIN` plus `PAGES_BASE_PATH`. If the app is a project site and the base path is unset, you land on the origin root instead. You are signed in — browse back to the app, then fix the variable.
 - **`401` after working fine:** the session expired, or Safari dropped the cookie. Sign in again.
 - **A repository is missing from the picker:** your account cannot read it, or it is outside the selected scope.
 - **Dashboard row shows a failure:** that repository has no `data/manifest.json`, it is not valid JSON, or an entry points at a file that cannot be read.

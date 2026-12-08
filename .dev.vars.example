@@ -6,6 +6,9 @@ ALLOWED_LOGINS=SaifSirhan,partner-github-login
 # Exact browser origin allowed to call the Worker. Use the local dev origin when
 # testing with `npm run dev`, and the GitHub Pages origin when deploying.
 PAGES_ORIGIN=http://localhost:8787
+# Only needed when the frontend is served from a path, e.g. a GitHub Pages
+# project site. Local dev serves from the origin root, so leave this unset.
+# PAGES_BASE_PATH=/saif-git
 DASHBOARD_REPOS=SaifSirhan/saif-git
 # Optional: must exactly match the OAuth App callback URL.
 # OAUTH_REDIRECT_URI=http://localhost:8787/api/auth/callback

@@ -222,11 +222,11 @@ None in v1 beyond forwarding GitHub's `ETag` / `Last-Modified` / `Cache-Control`
 ## Configuration
 
 Required Worker environment: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `SESSION_SECRET`, `ALLOWED_LOGINS`, `PAGES_ORIGIN`, `DASHBOARD_REPOS`.
-Optional: `SESSION_TTL_SECONDS` (default 8h), `GITHUB_OAUTH_SCOPE` (default `repo`, required for private repositories).
+Optional: `SESSION_TTL_SECONDS` (default 8h), `GITHUB_OAUTH_SCOPE` (default `repo`, required for private repositories), `PAGES_BASE_PATH` (path prefix of the frontend, used only to build the OAuth redirect), `OAUTH_REDIRECT_URI` (only when the callback URL is not the Worker origin plus `/api/auth/callback`).
 
 ## Open questions
 
-1. `PAGES_ORIGIN` cannot be fixed until the Pages site exists. Only the hostname matters for CORS and the origin check — the `/saif-git/` project path does not affect either.
+1. `PAGES_ORIGIN` is now set, and only its scheme, host, and port matter for CORS and the origin check. One correction to the earlier note here: the Pages site is a **project** site, so the app lives under a path such as `/saif-git/`, and that path does affect one thing — the OAuth redirect. It cannot go inside `PAGES_ORIGIN`, because a browser's `Origin` header never carries a path, so an exact match against a path-bearing value would reject every request. It lives in a separate `PAGES_BASE_PATH`, used only when the callback builds its redirect target.
 2. "Contributed" uses GraphQL `involves:@viewer`, which is broader than "repositories where the user authored commits". Following the decision; revisit only if the tab proves too noisy.
 3. `DASHBOARD_REPOS` is a static environment list. Per-user dashboard selection would reintroduce a storage dependency, so it is deferred rather than rejected.
 4. Serving the frontend from the Worker origin is the known cure for Safari ITP cookie blocking. Deferred for v1 as decided; flagged here because it is the one settled decision with a user-visible failure mode.

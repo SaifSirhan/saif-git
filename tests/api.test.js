@@ -731,6 +731,30 @@ test("OAuth callback creates a cross-origin session and returns to Pages", async
   }
 });
 
+test("OAuth callback returns to a GitHub Pages project path when configured", async () => {
+  const stub = stubGitHub((url) => {
+    if (url === "https://github.com/login/oauth/access_token") {
+      return Response.json({ access_token: "oauth-token" });
+    }
+    if (url === "/user") {
+      return Response.json({ login: "SaifSirhan", avatar_url: "" });
+    }
+    return null;
+  });
+
+  try {
+    for (const basePath of ["/saif-git", "saif-git", "/saif-git/"]) {
+      const response = await handleApi(request("/api/auth/callback?code=abc&state=expected", {
+        headers: { cookie: "sg_oauth_state=expected" },
+      }), { ...env, PAGES_BASE_PATH: basePath });
+      assert.equal(response.status, 302);
+      assert.equal(response.headers.get("location"), `${PAGES_ORIGIN}/saif-git#projects`);
+    }
+  } finally {
+    stub.restore();
+  }
+});
+
 test("OAuth callback rejects a GitHub account outside the allowlist", async () => {
   const stub = stubGitHub((url) => {
     if (url === "https://github.com/login/oauth/access_token") {
